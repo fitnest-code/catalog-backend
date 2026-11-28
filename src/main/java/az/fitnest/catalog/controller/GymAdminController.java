@@ -351,7 +351,12 @@ public class GymAdminController {
         return ResponseEntity.noContent().build();
     }
 
-    @Operation(summary = "Konkret idman zalı və paketin giriş tarixçəsini silin", description = "Konkret idman zalı və paket üzrə giriş tarixçəsini silir. ADMIN rolu tələb olunur.")
+    @Operation(
+            summary = "İdman zalının giriş tarixçəsini sıfırla",
+            description = "Hesabatlar «Sıfırla» üçün: zalın bütün giriş tarixçəsini silir. "
+                    + "packageId yolu geriyə uyğunluq üçündür — hesabatdakı entry-tier badge "
+                    + "history.package_id (üzv abunəliyi) ilə uyğun gəlmir, ona görə silmə zal üzrədir. "
+                    + "ADMIN rolu tələb olunur.")
     @PreAuthorize("hasRole('ADMIN')")
     @DeleteMapping("/v1/admin/gyms/{id}/packages/{packageId}/history")
     public ResponseEntity<Void> deleteGymEntranceHistory(
