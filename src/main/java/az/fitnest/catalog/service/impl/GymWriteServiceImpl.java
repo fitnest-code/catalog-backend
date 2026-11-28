@@ -616,11 +616,12 @@ public class GymWriteServiceImpl implements GymWriteService {
     @Override
     @Transactional
     public void deleteGymEntranceHistory(Long gymId, Long packageId) {
-        if (packageId == null || packageId == 0) {
-            gymEntranceHistoryRepository.deleteByGymIdAndPackageIdIsNull(gymId);
-        } else {
-            gymEntranceHistoryRepository.deleteByGymIdAndPackageId(gymId, packageId);
-        }
+        // Hesabatlar "Sıfırla" sends the report badge packageId (gym entry tier from
+        // resolveEntryTier). gym_entrance_history.package_id stores the visiting member's
+        // subscription — those ids rarely match, so package-scoped delete removed 0 rows
+        // while still returning 204. Clear the whole gym's entrance history instead.
+        // packageId kept in the signature for the existing admin route.
+        gymEntranceHistoryRepository.deleteByGymId(gymId);
     }
 
     @Override
