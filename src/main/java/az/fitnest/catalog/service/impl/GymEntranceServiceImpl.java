@@ -15,6 +15,7 @@ import az.fitnest.catalog.repository.*;
 import az.fitnest.catalog.service.GymEntranceService;
 import az.fitnest.catalog.service.GymQrCodeService;
 import az.fitnest.catalog.service.visithistory.VisitAttemptEventPublisher;
+import az.fitnest.catalog.util.GeoDistance;
 import az.fitnest.catalog.util.PlatformUtil;
 import az.fitnest.catalog.util.UserContext;
 import lombok.RequiredArgsConstructor;
@@ -95,13 +96,8 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         return gym.getName();
     }
 
-    private double calculateDistanceRaw(double lat1, double lng1, double lat2, double lng2) {
-        double dLat = Math.toRadians(lat2 - lat1);
-        double dLng = Math.toRadians(lng2 - lng1);
-        double a = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0) +
-                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
-                        Math.sin(dLng / 2.0) * Math.sin(dLng / 2.0);
-        return 6371.0 * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
+    private Double calculateDistanceMeters(Double lat1, Double lng1, Double lat2, Double lng2) {
+        return GeoDistance.distanceMeters(lat1, lng1, lat2, lng2);
     }
 
     private void verifyGymOwnership(Long gymId) {
@@ -235,14 +231,10 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
         Address address = gym.getAddress();
-        if (address == null || address.getLatitude() == null || address.getLongitude() == null) {
-            return GymEntranceResponse.builder()
-                    .allowed(false)
-                    .build();
-        }
-        double distance = calculateDistanceRaw(lat, lng, address.getLatitude(), address.getLongitude());
-        double allowedRadiusKm = 0.2;
-        if (distance > allowedRadiusKm) {
+        Double distanceMeters = calculateDistanceMeters(lat, lng,
+                address == null ? null : address.getLatitude(),
+                address == null ? null : address.getLongitude());
+        if (distanceMeters == null || distanceMeters > GeoDistance.MAX_ENTRANCE_DISTANCE_METERS) {
             return GymEntranceResponse.builder()
                     .allowed(false)
                     .build();
@@ -362,6 +354,10 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
         LocalDateTime scanMoment = LocalDateTime.now(ZoneId.of("Asia/Baku"));
+        Address gymAddressRef = gym.getAddress();
+        Double scanDistanceMeters = calculateDistanceMeters(lat, lng,
+                gymAddressRef == null ? null : gymAddressRef.getLatitude(),
+                gymAddressRef == null ? null : gymAddressRef.getLongitude());
 
         boolean allowed = true;
         String reason = null;
@@ -477,13 +473,22 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         }
 
         if (allowed && !isTestUser) {
-            Address address = gym.getAddress();
-            if (address != null && address.getLatitude() != null && address.getLongitude() != null && lat != null
-                    && lng != null) {
-                double distance = calculateDistanceRaw(lat, lng, address.getLatitude(), address.getLongitude());
-                if (distance > 0.2) {
-                    allowed = false;
-                    reason = "TOO_FAR_FROM_GYM";
+            if (!GeoDistance.isValidCoordinate(lat, lng)) {
+                allowed = false;
+                reason = "LOCATION_REQUIRED";
+                rejectAttempt(userId, gym, packageName, qrScanId,
+                        VisitAttemptEventPublisher.LOCATION_REQUIRED, scanMoment);
+            } else {
+                Address address = gym.getAddress();
+                boolean gymHasCoords = address != null
+                        && GeoDistance.isValidCoordinate(address.getLatitude(), address.getLongitude());
+                if (gymHasCoords) {
+                    if (scanDistanceMeters == null || scanDistanceMeters > GeoDistance.MAX_ENTRANCE_DISTANCE_METERS) {
+                        allowed = false;
+                        reason = "TOO_FAR_FROM_GYM";
+                        rejectAttempt(userId, gym, packageName, qrScanId,
+                                VisitAttemptEventPublisher.TOO_FAR_FROM_GYM, scanMoment);
+                    }
                 }
             }
         }
@@ -584,6 +589,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .amount(amount)
                 .packageId(packageId)
                 .categoryId(categoryId)
+                .userLatitude(GeoDistance.isValidCoordinate(lat, lng) ? lat : null)
+                .userLongitude(GeoDistance.isValidCoordinate(lat, lng) ? lng : null)
+                .distanceMeters(scanDistanceMeters != null && Double.isFinite(scanDistanceMeters) ? scanDistanceMeters : null)
                 .build();
         gymEntranceHistoryRepository.save(history);
 
@@ -686,6 +694,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     .reason(h.getReason())
                     .amount(h.getAmount() != null ? h.getAmount() : 0.0)
                     .profilePhotoUrl(profilePhotoUrl)
+                    .userLatitude(h.getUserLatitude())
+                    .userLongitude(h.getUserLongitude())
+                    .distanceMeters(h.getDistanceMeters())
                     .build();
         }).collect(Collectors.toList());
     }
@@ -787,6 +798,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                             .status(status)
                             .failedReason(h.getReason())
                             .platform(h.getPlatform() != null ? h.getPlatform() : "N/A")
+                            .userLatitude(h.getUserLatitude())
+                            .userLongitude(h.getUserLongitude())
+                            .distanceMeters(h.getDistanceMeters())
                             .rawDate(h.getScanDate())
                             .build();
                 });
@@ -945,6 +959,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     .reason(h.getReason())
                     .amount(h.getAmount() != null ? h.getAmount() : 0.0)
                     .profilePhotoUrl(profilePhotoUrl)
+                    .userLatitude(h.getUserLatitude())
+                    .userLongitude(h.getUserLongitude())
+                    .distanceMeters(h.getDistanceMeters())
                     .build();
         }).collect(Collectors.toList());
 

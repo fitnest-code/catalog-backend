@@ -5,6 +5,7 @@ import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.repository.GymRepository;
 import az.fitnest.catalog.service.category.CategoryEntryPriceResolver;
 import az.fitnest.catalog.service.category.GymCategoryOfferingsService;
+import az.fitnest.catalog.util.GeoDistance;
 import az.fitnest.catalog.util.UserContext;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -88,16 +89,14 @@ public class GymEntranceV6Service {
       throw error(HttpStatus.FORBIDDEN, "INVALID_QR_CODE");
     }
     var address = gym.getAddress();
-    if (!Double.isFinite(input.lat())
-        || !Double.isFinite(input.lng())
+    if (!GeoDistance.isValidCoordinate(input.lat(), input.lng())
         || address == null
-        || address.getLatitude() == null
-        || address.getLongitude() == null) {
+        || !GeoDistance.isValidCoordinate(address.getLatitude(), address.getLongitude())) {
       throw error(HttpStatus.FORBIDDEN, "LOCATION_REQUIRED");
     }
-    if (GymEntranceV4Service.distanceMeters(
-            input.lat(), input.lng(), address.getLatitude(), address.getLongitude())
-        > 200) {
+    double distanceMeters =
+        GeoDistance.haversineMeters(input.lat(), input.lng(), address.getLatitude(), address.getLongitude());
+    if (distanceMeters > GeoDistance.MAX_ENTRANCE_DISTANCE_METERS) {
       throw error(HttpStatus.FORBIDDEN, "TOO_FAR_FROM_GYM");
     }
 

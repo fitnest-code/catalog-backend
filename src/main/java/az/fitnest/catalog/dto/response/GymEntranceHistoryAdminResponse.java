@@ -26,5 +26,11 @@ public record GymEntranceHistoryAdminResponse(
     @Schema(description = "Scan amount/price")
     Double amount,
     @Schema(description = "User profile photo URL")
-    String profilePhotoUrl
+    String profilePhotoUrl,
+    @Schema(description = "User latitude at scan time")
+    Double userLatitude,
+    @Schema(description = "User longitude at scan time")
+    Double userLongitude,
+    @Schema(description = "Distance in meters between user and gym at scan time")
+    Double distanceMeters
 ) {}

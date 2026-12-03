@@ -43,4 +43,15 @@ public class GymEntranceHistory extends BaseAuditableEntity {
     /** Selected main/sub category at QR scan time; null = legacy scans before category picker. */
     @Column(name = "category_id")
     private Long categoryId;
+
+    /** User-reported coordinates at scan time (for geofence audit/debug). */
+    @Column(name = "user_latitude")
+    private Double userLatitude;
+
+    @Column(name = "user_longitude")
+    private Double userLongitude;
+
+    /** Haversine distance in meters between user and gym coordinates at scan time. */
+    @Column(name = "distance_meters")
+    private Double distanceMeters;
 }

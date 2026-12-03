@@ -23,6 +23,15 @@ public record AdminQrScanHistoryResponse(
     @Schema(description = "Platforma", example = "iOS")
     String platform,
 
+    @Schema(description = "Skan zamanı istifadəçi enliyi")
+    Double userLatitude,
+
+    @Schema(description = "Skan zamanı istifadəçi uzunluğu")
+    Double userLongitude,
+
+    @Schema(description = "Skan zamanı istifadəçi ilə zal arasındakı məsafə (metr)")
+    Double distanceMeters,
+
     @com.fasterxml.jackson.annotation.JsonIgnore
     java.time.LocalDateTime rawDate
 ) {}
