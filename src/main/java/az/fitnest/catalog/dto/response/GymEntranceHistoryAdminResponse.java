@@ -26,5 +26,7 @@ public record GymEntranceHistoryAdminResponse(
     @Schema(description = "Scan amount/price")
     Double amount,
     @Schema(description = "User profile photo URL")
-    String profilePhotoUrl
+    String profilePhotoUrl,
+    @Schema(description = "Category/subcategory selected at QR scan time; null for legacy scans")
+    String categoryName
 ) {}
