@@ -48,6 +48,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     private final GymRepository gymRepository;
     private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
     private final GymAdminRepository gymAdminRepository;
+    private final az.fitnest.catalog.repository.CategoryRepository categoryRepository;
     private final ReservationRepository reservationRepository;
     private final OrderServiceGrpcClient orderServiceGrpcClient;
     private final UserServiceGrpcClient userServiceGrpcClient;
@@ -925,6 +926,10 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         List<GymEntranceHistory> pageItems = from >= filteredList.size() ? new ArrayList<>()
                 : new ArrayList<>(filteredList.subList(from, to));
 
+        Map<Long, String> categoryNames = categoryRepository.findAllById(pageItems.stream()
+                .map(GymEntranceHistory::getCategoryId).filter(java.util.Objects::nonNull).distinct().toList())
+                .stream().collect(Collectors.toMap(c -> c.getCategoryId(), c -> c.getName(), (a, b) -> a));
+
         List<GymEntranceHistoryAdminResponse> paginatedDtos = pageItems.stream().map(h -> {
             String firstName = "";
             String lastName = "";
@@ -962,6 +967,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     .userLatitude(h.getUserLatitude())
                     .userLongitude(h.getUserLongitude())
                     .distanceMeters(h.getDistanceMeters())
+                    .categoryName(categoryNames.get(h.getCategoryId()))
                     .build();
         }).collect(Collectors.toList());
 

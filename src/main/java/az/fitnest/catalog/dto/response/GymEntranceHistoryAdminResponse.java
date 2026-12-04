@@ -32,5 +32,7 @@ public record GymEntranceHistoryAdminResponse(
     @Schema(description = "User longitude at scan time")
     Double userLongitude,
     @Schema(description = "Distance in meters between user and gym at scan time")
-    Double distanceMeters
+    Double distanceMeters,
+    @Schema(description = "Category/subcategory selected at QR scan time; null for legacy scans")
+    String categoryName
 ) {}
