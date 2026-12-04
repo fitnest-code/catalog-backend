@@ -10,6 +10,8 @@ import org.springframework.web.server.ResponseStatusException;
     assignableTypes = {
       az.fitnest.catalog.controller.GymMembershipPolicyV4Controller.class,
       az.fitnest.catalog.controller.GymEntranceV4Controller.class,
+      az.fitnest.catalog.controller.GymV5Controller.class,
+      az.fitnest.catalog.controller.GymV6Controller.class,
       az.fitnest.catalog.controller.PrimaryGymSubscribersV4Controller.class
     })
 @Order(-100)
