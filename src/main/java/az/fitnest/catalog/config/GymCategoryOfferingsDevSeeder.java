@@ -76,8 +76,8 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
   public static final String MAIN_ONLY = PREFIX + "Main-only Gym";
   public static final String MULTI_SUB = PREFIX + "Multi-Sub Mixed";
 
-  /** Default Bronze→Platinum package ids used across FitNest DEV/tests. */
-  static final long[] PACKAGE_IDS = {1201L, 1202L, 1203L, 1204L};
+  /** Bronze→Platinum package ids, resolved from order-backend at seed time (ids differ per DB). */
+  private long[] packageIds;
 
   static final Tier[] PACKAGE_TIERS = {Tier.BRONZE, Tier.SILVER, Tier.GOLD, Tier.PLATINUM};
   static final long DEV_USER_ID = 900_000_001L;
@@ -95,6 +95,7 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
   private final GymMembershipPolicyV4Repository policies;
   private final TranslationService translations;
   private final TransactionTemplate tx;
+  private final az.fitnest.catalog.client.OrderServiceGrpcClient plans;
   private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
   private static final Map<String, String[]> NAME_I18N =
@@ -120,7 +121,8 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
       GymEntranceHistoryRepository history,
       GymMembershipPolicyV4Repository policies,
       TranslationService translations,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      az.fitnest.catalog.client.OrderServiceGrpcClient plans) {
     this.categories = categories;
     this.gyms = gyms;
     this.gymPrices = gymPrices;
@@ -132,6 +134,7 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
     this.policies = policies;
     this.translations = translations;
     this.tx = new TransactionTemplate(transactionManager);
+    this.plans = plans;
   }
 
   static class DevSeedCondition implements Condition {
@@ -155,6 +158,11 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
   }
 
   void seed() {
+    packageIds = resolvePackageIds();
+    if (packageIds == null) {
+      log.warn("DEV category-scenario seeder skipped: Bronze/Silver/Gold/Platinum packages not found in order-backend");
+      return;
+    }
     List<Category> cats = categories.findAll(PageRequest.of(0, 8)).getContent();
     if (cats.isEmpty()) {
       log.warn("DEV category-scenario seeder skipped: categories table is empty");
@@ -198,6 +206,24 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
 
     log.info(
         "DEV category-scenario seeder done: created={}, skipped={}", created, skipped);
+  }
+
+  /** Maps the four tiers to real order-backend package ids by name; null if any is missing. */
+  private long[] resolvePackageIds() {
+    Map<String, Long> byName =
+        plans.getGymPlans().stream()
+            .collect(
+                Collectors.toMap(
+                    p -> p.getName().trim().toLowerCase(Locale.ROOT),
+                    p -> p.getPackageId(),
+                    (a, b) -> a));
+    long[] ids = new long[PACKAGE_TIERS.length];
+    for (int i = 0; i < ids.length; i++) {
+      Long id = byName.get(PACKAGE_TIERS[i].name().toLowerCase(Locale.ROOT));
+      if (id == null) return null;
+      ids[i] = id;
+    }
+    return ids;
   }
 
   private void ensureNameTranslations(String entityType, String entityId, String azName) {
@@ -269,17 +295,17 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
 
     attachSubscriptions(gym);
     writeMembershipPolicy(gym);
-    for (int i = 0; i < PACKAGE_IDS.length; i++) {
-      addGymPrice(gym, PACKAGE_IDS[i], 10.0 + i * 2, 80.0 + i * 20, true);
+    for (int i = 0; i < packageIds.length; i++) {
+      addGymPrice(gym, packageIds[i], 10.0 + i * 2, 80.0 + i * 20, true);
     }
 
     addDescription(gym, main, "Main fitness floor for DEV fully-filled gym.");
     for (int s = 0; s < subs.size(); s++) {
       Category sub = subs.get(s);
       addDescription(gym, sub, "Subcategory " + sub.getName() + " studio (single-entry priced).");
-      for (int i = 0; i < PACKAGE_IDS.length; i++) {
+      for (int i = 0; i < packageIds.length; i++) {
         // Subcategory offerings are single-entry only (v6); monthly stays on membership.
-        addCategoryPrice(gym, sub.getId(), PACKAGE_IDS[i], 18.0 + s * 3 + i, null);
+        addCategoryPrice(gym, sub.getId(), packageIds[i], 18.0 + s * 3 + i, null);
       }
       for (GymWorkHourPeriod day : GymWorkHourPeriod.values()) {
         categoryWorkHours.save(
@@ -308,7 +334,7 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
     gym.setEmail("dev-main-only@fitnest.az");
     gym.setGeneralWorkHours(weekHours(LocalTime.of(7, 0), LocalTime.of(23, 0)));
     gym = gyms.save(gym);
-    addGymPrice(gym, PACKAGE_IDS[0], 10.0, 80.0, false);
+    addGymPrice(gym, packageIds[0], 10.0, 80.0, false);
   }
 
   private void seedMultiSub(List<Category> cats) {
@@ -322,9 +348,9 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
             cats.size() > 2 ? Set.of(cats.get(1), cats.get(2)) : Set.of(cats.get(1)),
             true);
     gym.setPhone("+994509990002");
-    addGymPrice(gym, PACKAGE_IDS[0], 10.0, 80.0, false);
+    addGymPrice(gym, packageIds[0], 10.0, 80.0, false);
     // First sub priced; second left empty → CATEGORY_PRICE_NOT_CONFIGURED for that category.
-    addCategoryPrice(gym, cats.get(1).getId(), PACKAGE_IDS[0], 20.0, null);
+    addCategoryPrice(gym, cats.get(1).getId(), packageIds[0], 20.0, null);
   }
 
   private boolean seedHistory(Gym gym, List<Category> cats) {
@@ -350,7 +376,7 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
         .status(status)
         .platform("DEV_SEED")
         .amount(amount)
-        .packageId(PACKAGE_IDS[0])
+        .packageId(packageIds[0])
         .categoryId(categoryId)
         .build();
   }
@@ -383,8 +409,8 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
   }
 
   private void attachSubscriptions(Gym gym) {
-    for (int i = 0; i < PACKAGE_IDS.length; i++) {
-      long packageId = PACKAGE_IDS[i];
+    for (int i = 0; i < packageIds.length; i++) {
+      long packageId = packageIds[i];
       boolean present =
           gym.getSubscriptions().stream().anyMatch(s -> packageId == s.getPackageId());
       if (present) {
@@ -402,10 +428,10 @@ public class GymCategoryOfferingsDevSeeder implements ApplicationRunner {
 
   private void writeMembershipPolicy(Gym gym) {
     List<PackageRule> rules = new ArrayList<>();
-    for (int i = 0; i < PACKAGE_IDS.length; i++) {
+    for (int i = 0; i < packageIds.length; i++) {
       rules.add(
           new PackageRule(
-              PACKAGE_IDS[i],
+              packageIds[i],
               PACKAGE_TIERS[i],
               true,
               true,
