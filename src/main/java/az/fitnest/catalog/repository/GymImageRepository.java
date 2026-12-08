@@ -18,19 +18,34 @@ public interface GymImageRepository
 
     void deleteByGymId(Long gymId);
 
-    /** Newest logo of each ACTIVE gym, best rated gyms first. */
+    /**
+     * One logo per brand of ACTIVE gyms, best rated first. The logo is the newest image tagged
+     * "logo", otherwise the cover (where partner logos are stored). A trailing "(branch)" in the
+     * name is ignored so branches of one brand are listed once.
+     */
     @org.springframework.data.jpa.repository.Query(value = """
-            SELECT logo.gym_id AS "gymId", logo.name AS "name", logo.url AS "url"
-            FROM (
-                SELECT DISTINCT ON (g.id) g.id AS gym_id, g.name, g.rating, gi.url
+            WITH candidates AS (
+                SELECT g.id, g.name, g.rating,
+                       COALESCE(
+                           (SELECT gi.url FROM gym_images gi
+                             WHERE gi.gym_id = g.id
+                               AND TRIM(gi.url) <> ''
+                               AND 'logo' IN (LOWER(TRIM(gi.type)), LOWER(TRIM(gi.image_name)), LOWER(TRIM(gi.title)))
+                             ORDER BY gi.id DESC
+                             LIMIT 1),
+                           NULLIF(TRIM(g.cover_image_url), '')) AS url
                 FROM gyms g
-                JOIN gym_images gi ON gi.gym_id = g.id
                 WHERE g.status = 'ACTIVE'
-                  AND TRIM(gi.url) <> ''
-                  AND 'logo' IN (LOWER(TRIM(gi.type)), LOWER(TRIM(gi.image_name)), LOWER(TRIM(gi.title)))
-                ORDER BY g.id, gi.id DESC
-            ) logo
-            ORDER BY logo.rating DESC NULLS LAST, logo.gym_id
+            ), brands AS (
+                SELECT DISTINCT ON (LOWER(TRIM(REGEXP_REPLACE(name, '\\([^)]*\\)\\s*$', ''))))
+                       id, name, rating, url
+                FROM candidates
+                WHERE url IS NOT NULL
+                ORDER BY LOWER(TRIM(REGEXP_REPLACE(name, '\\([^)]*\\)\\s*$', ''))), rating DESC NULLS LAST, id
+            )
+            SELECT id AS "gymId", name AS "name", url AS "url"
+            FROM brands
+            ORDER BY rating DESC NULLS LAST, id
             LIMIT :limit
             """, nativeQuery = true)
     List<az.fitnest.catalog.repository.projection.GymLogoProjection> findActiveGymLogos(
