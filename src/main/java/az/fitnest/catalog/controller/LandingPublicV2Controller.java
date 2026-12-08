@@ -40,7 +40,8 @@ public class LandingPublicV2Controller {
     @Operation(summary = "Partner gym logos", description = "Logos of active gyms. limit is clamped to 1-48.")
     @GetMapping("/gyms/logos")
     public ResponseEntity<LandingGymLogosResponse> getGymLogos(@RequestParam(defaultValue = "12") int limit) {
-        return cachedJson(landingGymLogoService.getLogos(limit));
+        // Clamp before the cache so arbitrary values cannot create unlimited cache keys.
+        return cachedJson(landingGymLogoService.getLogos(Math.min(Math.max(limit, 1), 48)));
     }
 
     @Operation(summary = "Gym listing filters", description = "Distinct cities, categories, and memberships for active gyms.")
