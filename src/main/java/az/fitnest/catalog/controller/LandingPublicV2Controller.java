@@ -4,6 +4,8 @@ import az.fitnest.catalog.dto.PaginatedResponse;
 import az.fitnest.catalog.dto.response.LandingGymCardV2Response;
 import az.fitnest.catalog.dto.response.LandingGymDetailV2Response;
 import az.fitnest.catalog.dto.response.LandingGymFiltersResponse;
+import az.fitnest.catalog.dto.response.LandingGymLogosResponse;
+import az.fitnest.catalog.service.LandingGymLogoService;
 import az.fitnest.catalog.service.LandingPublicV2Service;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -33,6 +35,13 @@ public class LandingPublicV2Controller {
             .staleWhileRevalidate(Duration.ofMinutes(2));
 
     private final LandingPublicV2Service landingPublicV2Service;
+    private final LandingGymLogoService landingGymLogoService;
+
+    @Operation(summary = "Partner gym logos", description = "Logos of active gyms. limit is clamped to 1-48.")
+    @GetMapping("/gyms/logos")
+    public ResponseEntity<LandingGymLogosResponse> getGymLogos(@RequestParam(defaultValue = "12") int limit) {
+        return cachedJson(landingGymLogoService.getLogos(limit));
+    }
 
     @Operation(summary = "Gym listing filters", description = "Distinct cities, categories, and memberships for active gyms.")
     @GetMapping("/gyms/filters")

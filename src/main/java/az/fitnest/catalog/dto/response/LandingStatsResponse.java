@@ -9,6 +9,9 @@ public record LandingStatsResponse(
         @Schema(description = "Number of active gyms in the network")
         long gymCount,
 
+        @Schema(description = "Number of trainers across the network")
+        long trainerCount,
+
         @Schema(description = "Number of gyms that support the Platinum package")
         long platinumGymCount,
 

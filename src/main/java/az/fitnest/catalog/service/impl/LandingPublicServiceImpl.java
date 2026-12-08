@@ -32,6 +32,7 @@ import az.fitnest.catalog.repository.CategoryRepository;
 import az.fitnest.catalog.repository.GymImageRepository;
 import az.fitnest.catalog.repository.GymRepository;
 import az.fitnest.catalog.repository.StoreRepository;
+import az.fitnest.catalog.repository.TrainerRepository;
 import az.fitnest.catalog.service.FileStorageService;
 import az.fitnest.catalog.service.GymReadService;
 import az.fitnest.catalog.service.LandingPublicService;
@@ -79,6 +80,7 @@ public class LandingPublicServiceImpl implements LandingPublicService {
     private final GymRepository gymRepository;
     private final GymImageRepository gymImageRepository;
     private final StoreRepository storeRepository;
+    private final TrainerRepository trainerRepository;
     private final CategoryRepository categoryRepository;
     private final TranslationService translationService;
     private final OrderServiceGrpcClient orderServiceGrpcClient;
@@ -114,6 +116,7 @@ public class LandingPublicServiceImpl implements LandingPublicService {
 
         return LandingStatsResponse.builder()
                 .gymCount(gymCount)
+                .trainerCount(trainerRepository.count())
                 .platinumGymCount(platinumGymCount)
                 .monthlyVisitLimit(monthlyVisitLimit)
                 .packageCount(packageCount)
