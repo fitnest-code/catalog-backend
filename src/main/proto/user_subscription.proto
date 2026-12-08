@@ -73,6 +73,7 @@ message ActiveSubscriptionResponse {
   int32 total_limit = 4;
   int32 remaining_limit = 5;
   string expires_at = 6;
+  bool home_gym_mode = 9;          // the home gym stays open after remaining_limit hits 0
 }
 
 message GetUserIdsByPackageIdRequest {

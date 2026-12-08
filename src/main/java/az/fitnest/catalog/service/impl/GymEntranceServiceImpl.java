@@ -294,7 +294,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
             return false;
         }
         int visitLimitRemaining = subResp.getRemainingLimit();
-        return visitLimitRemaining > 0;
+        return visitLimitRemaining > 0 || subResp.getHomeGymMode();
     }
 
     @Override
@@ -723,7 +723,8 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                         .build();
             }
             int visitLimitRemaining = subResp.getRemainingLimit();
-            if (visitLimitRemaining <= 0) {
+            // The home gym stays open past the general limit; the scan itself applies its gates.
+            if (visitLimitRemaining <= 0 && !subResp.getHomeGymMode()) {
                 return GymEntranceEligibilityResponse.builder()
                         .allowed(false)
                         .status("INELIGIBLE")
