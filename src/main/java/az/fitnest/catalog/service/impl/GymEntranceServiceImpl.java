@@ -33,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@lombok.extern.slf4j.Slf4j
 @Service
 @RequiredArgsConstructor
 public class GymEntranceServiceImpl implements GymEntranceService {
@@ -382,6 +383,10 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         String homeGymName = null;
         String availableHours = null;
         String packageName = null;
+        long subscriptionId = 0;
+        int totalLimit = 0;
+        boolean homeGymMode = false;
+        GymEntranceHistory firstEntry = null;
 
         Double amount = 0.0;
         // Subcategory price override for the order check-in; stays null for classic / main-category scans
@@ -418,6 +423,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                             VisitAttemptEventPublisher.SUBSCRIPTION_EXPIRED, scanMoment);
                 } else {
                     long userPackageId = subResp.getPackageId();
+                    subscriptionId = subResp.getSubscriptionId();
+                    totalLimit = subResp.getTotalLimit();
+                    homeGymMode = subResp.getHomeGymMode();
                     packageId = userPackageId;
                     var packageContext = homeGymRuleService.packageContext(userPackageId);
                     packageName = packageContext.name();
@@ -470,6 +478,24 @@ public class GymEntranceServiceImpl implements GymEntranceService {
             if (alreadyScanned) {
                 allowed = false;
                 reason = "ALREADY_SCANNED_TODAY";
+                // The app shows a success screen for this, so repeat what the first entry showed.
+                firstEntry = gymEntranceHistoryRepository
+                        .findFirstByUserIdAndGymIdAndStatusInAndScanDateBetweenOrderByScanDateDesc(
+                                userId, gymId, java.util.List.of("ELIGIBLE", "Uğurlu"), twoHoursAgo, nowBaku)
+                        .orElse(null);
+                try {
+                    var context = orderServiceGrpcClient.getHomeGymContext(userId, subscriptionId);
+                    if (context.getFound()) {
+                        homeGymId = context.getHomeGymId() > 0 ? context.getHomeGymId() : null;
+                        entryType = gymId.equals(homeGymId) ? "HOME_UNLIMITED" : "STANDARD";
+                        homeVisitsThisPeriod = context.getHomeVisitsThisPeriod();
+                        standardVisitsUsed = context.getStandardVisitsThisPeriod();
+                        // shortcut: 12 mirrors order's standard monthly limit; send it over gRPC if it becomes configurable.
+                        standardVisitsLimit = homeGymMode && homeGymId != null ? Math.min(totalLimit, 12) : totalLimit;
+                    }
+                } catch (Exception e) {
+                    log.warn("Counters unavailable for repeated scan, userId={}: {}", userId, e.getMessage());
+                }
             }
         }
 
@@ -548,6 +574,11 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     targetGymName = orderResponse.getGymName();
                 }
 
+                // The app offers this gym as the home gym, so it needs the scanned gym's id.
+                if ("ENTERED_OFFER_HOME_GYM".equals(decision)) {
+                    targetGymId = gymId;
+                }
+
                 boolean entered = decision != null && decision.startsWith("ENTERED_");
                 if (decision == null) {
                     allowed = false;
@@ -601,12 +632,13 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         Address addr = gym.getAddress();
         String gymAddress = addr != null ? addr.getAddressText() : null;
 
+        LocalDateTime enteredAt = firstEntry != null ? firstEntry.getScanDate() : allowed ? scanMoment : null;
         GymEntranceScanResponse scanResponse = GymEntranceScanResponse.builder()
                 .gymName(localizedName)
-                .gymAddress(allowed ? gymAddress : null)
-                .enterDate(allowed ? java.time.LocalDate.now(ZoneId.of("Asia/Baku")).toString() : null)
-                .enterHour(allowed
-                        ? java.time.LocalTime.now(ZoneId.of("Asia/Baku")).withSecond(0).withNano(0).toString()
+                .gymAddress(enteredAt != null ? gymAddress : null)
+                .enterDate(enteredAt != null ? enteredAt.toLocalDate().toString() : null)
+                .enterHour(enteredAt != null
+                        ? enteredAt.toLocalTime().withSecond(0).withNano(0).toString()
                         : null)
                 .isAllowed(allowed)
                 .status(status)
