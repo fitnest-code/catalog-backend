@@ -415,7 +415,7 @@ public class HomeGymRuleService {
      */
     public CheckInResolution resolveForCheckIn(Gym gym, PackageContext context, LocalDateTime now) {
         LocalDate today = now.toLocalDate();
-        List<GymTimeSlotRule> rules = timeSlotRuleRepository.findEffectiveRules(gym.getId(), today);
+        List<GymTimeSlotRule> rules = effectiveRules(gym, today);
         String availableHours = computeAvailableHours(rules, context);
         if (rules.isEmpty()) {
             // Higher-tier subscribers may enter a lower-tier home gym; price from the gym's
@@ -551,9 +551,55 @@ public class HomeGymRuleService {
      * means no restriction (no rules, or a rule allowing the package all day).
      */
     public String availableHours(Gym gym, PackageContext context) {
-        List<GymTimeSlotRule> rules = timeSlotRuleRepository.findEffectiveRules(
-                gym.getId(), LocalDate.now(BAKU));
-        return computeAvailableHours(rules, context);
+        return computeAvailableHours(effectiveRules(gym, LocalDate.now(BAKU)), context);
+    }
+
+    /**
+     * The admin panel saves time limits into the V4 membership policy; when the limit is on there,
+     * it replaces the legacy {@code gym_time_slot_rule} rows (R14/R15).
+     */
+    private List<GymTimeSlotRule> effectiveRules(Gym gym, LocalDate date) {
+        GymMembershipPolicyV4 policy = timeLimitedPolicy(gym.getId());
+        if (policy == null) {
+            return timeSlotRuleRepository.findEffectiveRules(gym.getId(), date);
+        }
+        List<GymTimeSlotRule> rules = new ArrayList<>();
+        for (GymMembershipPolicyV4.TimeRule source : policy.timeRules()) {
+            GymTimeSlotRule rule = new GymTimeSlotRule();
+            rule.setWeekdays(source.days().stream().map(DayOfWeek::name).collect(Collectors.joining(",")));
+            rule.setStartTime(source.start());
+            // The admin UI stores "until end of day" as 00:00.
+            rule.setEndTime(source.end().equals(LocalTime.MIDNIGHT) ? LocalTime.of(23, 59) : source.end());
+            // An allowed tier also admits every higher one.
+            rule.setAllowedPackageIds(policy.packages().stream()
+                    .filter(member -> source.allowedTiers().stream()
+                            .anyMatch(tier -> tier.ordinal() <= member.tier().ordinal()))
+                    .map(GymMembershipPolicyV4.PackageRule::packageId)
+                    .collect(Collectors.toCollection(java.util.LinkedHashSet::new)));
+            rule.setPricePackageId(policy.packages().stream()
+                    .filter(member -> member.tier() == source.priceTier())
+                    .map(GymMembershipPolicyV4.PackageRule::packageId)
+                    .findFirst()
+                    .orElse(null));
+            rules.add(rule);
+        }
+        return rules;
+    }
+
+    private GymMembershipPolicyV4 timeLimitedPolicy(Long gymId) {
+        String payload = membershipPolicyRepository.findById(gymId)
+                .map(GymMembershipPolicyV4Entity::getPayload)
+                .orElse(null);
+        if (payload == null || payload.isBlank()) {
+            return null;
+        }
+        try {
+            GymMembershipPolicyV4 policy = objectMapper.readValue(payload, GymMembershipPolicyV4.class);
+            return policy.timeRulesEnabled() && policy.timeRules() != null && !policy.timeRules().isEmpty()
+                    ? policy : null;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Unreadable membership policy of gym " + gymId, e);
+        }
     }
 
     private String computeAvailableHours(List<GymTimeSlotRule> rules, PackageContext context) {

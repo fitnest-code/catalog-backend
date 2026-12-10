@@ -51,13 +51,14 @@ class HomeGymRuleServiceTest {
     private GymTimeSlotRuleRepository timeSlotRuleRepository;
     private OrderServiceGrpcClient orderServiceGrpcClient;
     private HomeGymRuleService service;
+    private az.fitnest.catalog.repository.GymMembershipPolicyV4Repository membershipPolicies;
 
     @BeforeEach
     void setUp() throws Exception {
         packagePriceRepository = mock(GymPackagePriceRepository.class);
         timeSlotRuleRepository = mock(GymTimeSlotRuleRepository.class);
         orderServiceGrpcClient = mock(OrderServiceGrpcClient.class);
-        az.fitnest.catalog.repository.GymMembershipPolicyV4Repository membershipPolicies =
+        membershipPolicies =
                 mock(az.fitnest.catalog.repository.GymMembershipPolicyV4Repository.class);
         service = new HomeGymRuleService(packagePriceRepository, timeSlotRuleRepository,
                 orderServiceGrpcClient, membershipPolicies);
@@ -626,5 +627,37 @@ class HomeGymRuleServiceTest {
         rule.setPricePackageId(pricePackageId);
         rule.setEffectiveFrom(TODAY.minusMonths(1));
         return rule;
+    }
+
+    @Test
+    void timeLimitSetInTheAdminPolicyIsEnforcedAtCheckIn() throws Exception {
+        var days = java.util.Set.of(java.time.DayOfWeek.values());
+        var tiers = az.fitnest.catalog.dto.v4.GymMembershipPolicyV4.Tier.values();
+        var ids = new long[] {BRONZE, SILVER, GOLD, PLATINUM};
+        var packages = java.util.stream.IntStream.range(0, 4)
+                .mapToObj(i -> new az.fitnest.catalog.dto.v4.GymMembershipPolicyV4.PackageRule(
+                        ids[i], tiers[i], true, false, java.math.BigDecimal.TEN, null, List.of(), null))
+                .toList();
+        var policy = new az.fitnest.catalog.dto.v4.GymMembershipPolicyV4(1, true, packages, List.of(
+                new az.fitnest.catalog.dto.v4.GymMembershipPolicyV4.TimeRule(days,
+                        java.time.LocalTime.of(17, 0), java.time.LocalTime.MIDNIGHT,
+                        java.util.Set.of(tiers[1]), tiers[1])));
+        var row = new az.fitnest.catalog.model.entity.GymMembershipPolicyV4Entity();
+        row.setGymId(147L);
+        row.setPayload(new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+                .writeValueAsString(policy));
+        when(membershipPolicies.findById(147L)).thenReturn(java.util.Optional.of(row));
+        var gym = new az.fitnest.catalog.model.entity.Gym();
+        gym.setId(147L);
+        var evening = java.time.LocalDateTime.of(2026, 12, 10, 18, 0);
+
+        var bronze = service.resolveForCheckIn(gym, service.packageContext(BRONZE), evening);
+        var gold = service.resolveForCheckIn(gym, service.packageContext(GOLD), evening);
+        var morning = service.resolveForCheckIn(gym, service.packageContext(GOLD), evening.withHour(9));
+
+        org.junit.jupiter.api.Assertions.assertEquals("TIER", bronze.reason());
+        org.junit.jupiter.api.Assertions.assertTrue(gold.allowed());
+        org.junit.jupiter.api.Assertions.assertEquals("Silver", gold.pricePackageName());
+        org.junit.jupiter.api.Assertions.assertEquals("OUTSIDE_HOURS", morning.reason());
     }
 }
