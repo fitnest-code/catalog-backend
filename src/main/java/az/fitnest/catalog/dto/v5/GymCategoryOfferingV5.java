@@ -8,6 +8,7 @@ public record GymCategoryOfferingV5(
         Long categoryId,
         String name,
         String role,
+        String iconUrl,
         String phone,
         String description,
         String coverImageUrl,

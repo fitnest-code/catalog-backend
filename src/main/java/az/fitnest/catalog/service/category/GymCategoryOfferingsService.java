@@ -30,6 +30,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -56,6 +57,7 @@ public class GymCategoryOfferingsService {
     private final SupportedServiceRepository supportedServices;
     private final HomeGymRuleService homeGymRuleService;
     private final TranslationService translationService;
+    private final CategoryEntryPriceResolver priceResolver;
 
     /** Ordered (main first, then sub) category + role pairs of the gym. */
     public static List<Map.Entry<Category, String>> offeredCategories(Gym gym) {
@@ -94,6 +96,41 @@ public class GymCategoryOfferingsService {
         String localized = lang == null ? null
                 : translationService.getTranslatedValue("CATEGORY", c.getId().toString(), "name", lang);
         return localized != null && !localized.isEmpty() ? localized : c.getName();
+    }
+
+    /**
+     * Whether the subscriber's package covers the category, and the lowest package that does.
+     * {@code included} is null when the package is unknown (no active subscription).
+     */
+    public record Access(Boolean included, String minPackageName) {}
+
+    public Map<Long, Access> categoryAccess(Gym gym, Long packageId) {
+        Set<Long> offered = gym.getSubscriptions() == null ? Set.of() : gym.getSubscriptions().stream()
+                .map(GymSubscription::getPackageId).filter(Objects::nonNull).collect(Collectors.toSet());
+        var context = packageId == null ? null : homeGymRuleService.packageContext(packageId);
+        boolean gymIncluded = context != null && homeGymRuleService.supportsPackage(gym, context);
+        var cats = offeredCategories(gym);
+        var subPrices = categoryPrices.findLatestByGymAndCategories(gym.getId(),
+                        cats.stream().map(e -> e.getKey().getId()).toList(), LocalDate.now(BAKU)).stream()
+                .filter(p -> p.getSinglePrice() != null)
+                .collect(Collectors.groupingBy(p -> p.getCategoryId()));
+
+        Map<Long, Access> out = new LinkedHashMap<>();
+        for (var entry : cats) {
+            Long id = entry.getKey().getId();
+            boolean main = ROLE_MAIN.equals(entry.getValue());
+            var rows = subPrices.getOrDefault(id, List.of());
+            Boolean included = context == null ? null
+                    : gymIncluded && (main || priceResolver.subcategoryPrice(rows, context).isPresent());
+            String minPackage = (main ? offered.stream() : rows.stream().map(p -> p.getPackageId()).filter(offered::contains))
+                    .map(homeGymRuleService::packageContext)
+                    .filter(p -> p != null && p.rank() > 0)
+                    .min(Comparator.comparing(HomeGymRuleService.PackageContext::rank))
+                    .map(HomeGymRuleService.PackageContext::name)
+                    .orElse(null);
+            out.put(id, new Access(included, minPackage));
+        }
+        return out;
     }
 
     public List<GymCategoryOfferingV5> buildOfferings(Gym gym, String lang) {
@@ -151,6 +188,7 @@ public class GymCategoryOfferingsService {
                     c.getId(),
                     localizedCategoryName(c, lang),
                     role,
+                    c.getIconUrl(),
                     desc != null && desc.getPhone() != null ? desc.getPhone() : gym.getPhone(),
                     localizedOfferingDescription(gym, c.getId(), role, desc, lang),
                     desc != null && desc.getCoverImageUrl() != null ? desc.getCoverImageUrl() : c.getPhotoUrl(),

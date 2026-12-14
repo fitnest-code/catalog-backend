@@ -1,5 +1,6 @@
 package az.fitnest.catalog.service;
 
+import az.fitnest.catalog.client.OrderServiceGrpcClient;
 import az.fitnest.catalog.dto.response.GymEntranceEligibilityResponse;
 import az.fitnest.catalog.dto.response.GymEntranceScanResponse;
 import az.fitnest.catalog.dto.v5.GymEntranceEligibilityRequestV5;
@@ -8,6 +9,8 @@ import az.fitnest.catalog.dto.v5.GymEntranceScanRequestV5;
 import az.fitnest.catalog.dto.v5.GymEntranceScanResponseV5;
 import az.fitnest.catalog.model.entity.Category;
 import az.fitnest.catalog.model.entity.Gym;
+import az.fitnest.catalog.model.entity.GymEntranceHistory;
+import az.fitnest.catalog.repository.GymEntranceHistoryRepository;
 import az.fitnest.catalog.repository.GymRepository;
 import az.fitnest.catalog.service.category.CategoryEntryPriceResolver;
 import az.fitnest.catalog.service.category.GymCategoryOfferingsService;
@@ -15,6 +18,7 @@ import az.fitnest.catalog.service.impl.GymEntranceServiceImpl;
 import az.fitnest.catalog.util.UserContext;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,12 +31,15 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class GymEntranceV5Service {
 
     private final GymEntranceService gymEntranceService;
     private final GymRepository gymRepository;
     private final GymCategoryOfferingsService offerings;
     private final CategoryEntryPriceResolver priceResolver;
+    private final OrderServiceGrpcClient orderServiceGrpcClient;
+    private final GymEntranceHistoryRepository historyRepository;
 
     @Transactional(readOnly = true)
     public GymEntranceEligibilityResponseV5 checkEligibility(Object principal, GymEntranceEligibilityRequestV5 request) {
@@ -47,15 +54,35 @@ public class GymEntranceV5Service {
         Gym gym = gymId == null ? null : gymRepository.findWithDetailsById(gymId).orElse(null);
         if (gym == null) {
             // Gym-agnostic call (same as v1): nothing to pick from yet.
-            return new GymEntranceEligibilityResponseV5(base.allowed(), base.reason(), false, List.of());
+            return new GymEntranceEligibilityResponseV5(
+                    base.allowed(), base.reason(), base.reasonCode(), null, false, List.of());
         }
         String lang = UserContext.getUserLanguage();
+        Long userId = UserContext.extractUserId(principal);
+        var access = offerings.categoryAccess(gym, base.allowed() ? activePackageId(userId) : null);
+        Long lastCategoryId = historyRepository
+                .findFirstByUserIdAndGymIdAndStatusInAndCategoryIdIsNotNullOrderByScanDateDesc(
+                        userId, gymId, List.of("ELIGIBLE", "Uğurlu"))
+                .map(GymEntranceHistory::getCategoryId)
+                .orElse(null);
         List<GymEntranceEligibilityResponseV5.CategoryChip> chips = GymCategoryOfferingsService.offeredCategories(gym)
                 .stream()
-                .map(e -> chip(e.getKey(), e.getValue(), lang))
+                .map(e -> chip(e.getKey(), e.getValue(), lang, access.get(e.getKey().getId()), lastCategoryId))
                 .toList();
         return new GymEntranceEligibilityResponseV5(
-                base.allowed(), base.reason(), GymCategoryOfferingsService.categorySelectionRequired(gym), chips);
+                base.allowed(), base.reason(), base.reasonCode(), gym.getName(),
+                GymCategoryOfferingsService.categorySelectionRequired(gym), chips);
+    }
+
+    /** Null when unknown: the picker then shows no package hint, and the scan itself decides. */
+    private Long activePackageId(Long userId) {
+        try {
+            long packageId = orderServiceGrpcClient.getActiveSubscription(userId).getPackageId();
+            return packageId > 0 ? packageId : null;
+        } catch (Exception e) {
+            log.warn("Package unavailable for the category picker, userId={}: {}", userId, e.getMessage());
+            return null;
+        }
     }
 
     // Not @Transactional: the delegate owns the scan transaction; validation reads use their own short reads.
@@ -111,8 +138,10 @@ public class GymEntranceV5Service {
         priceResolver.requireOwnedCategory(gym, categoryId);
     }
 
-    private GymEntranceEligibilityResponseV5.CategoryChip chip(Category c, String role, String lang) {
+    private GymEntranceEligibilityResponseV5.CategoryChip chip(Category c, String role, String lang,
+            GymCategoryOfferingsService.Access access, Long lastCategoryId) {
         return new GymEntranceEligibilityResponseV5.CategoryChip(
-                c.getId(), offerings.localizedCategoryName(c, lang), role, c.getPhotoUrl());
+                c.getId(), offerings.localizedCategoryName(c, lang), role, c.getPhotoUrl(), c.getIconUrl(),
+                access.included(), access.minPackageName(), c.getId().equals(lastCategoryId));
     }
 }

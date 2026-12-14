@@ -3,6 +3,7 @@ import az.fitnest.catalog.dto.request.*;
 import az.fitnest.catalog.dto.*;
 
 import lombok.Builder;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -15,5 +16,8 @@ public record GymEntranceEligibilityResponse(
     @Schema(description = "Status of the eligibility (e.g., ELIGIBLE, INELIGIBLE)", example = "ELIGIBLE")
     String status,
     @Schema(description = "Localized reason for failure if not allowed", example = "Aktiv abunəliyiniz yoxdur")
-    String reason
+    String reason,
+    /** Stable code behind the localized reason; exposed by v5 only, the v1 contract stays as is. */
+    @JsonIgnore
+    String reasonCode
 ) {}

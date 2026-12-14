@@ -20,6 +20,9 @@ public interface GymEntranceHistoryRepository extends JpaRepository<GymEntranceH
     java.util.Optional<az.fitnest.catalog.model.entity.GymEntranceHistory> findFirstByUserIdAndGymIdAndStatusInAndScanDateBetweenOrderByScanDateDesc(
             Long userId, Long gymId, List<String> statuses, java.time.LocalDateTime start, java.time.LocalDateTime end);
 
+    java.util.Optional<GymEntranceHistory> findFirstByUserIdAndGymIdAndStatusInAndCategoryIdIsNotNullOrderByScanDateDesc(
+            Long userId, Long gymId, List<String> statuses);
+
     long countByStatusInAndScanDateBetween(java.util.List<String> statuses, java.time.LocalDateTime start, java.time.LocalDateTime end);
 
     @org.springframework.data.jpa.repository.Query("SELECT h.gymId, h.packageId, COUNT(h.id), SUM(h.amount) " +

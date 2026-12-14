@@ -761,6 +761,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                         .allowed(false)
                         .status("INELIGIBLE")
                         .reason(localizeEligibilityReason("SUBSCRIPTION_FROZEN"))
+                        .reasonCode("SUBSCRIPTION_FROZEN")
                         .build();
             }
             if (!isSubscriptionStatusActive(status)) {
@@ -768,6 +769,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                         .allowed(false)
                         .status("INELIGIBLE")
                         .reason(localizeEligibilityReason("NO_ACTIVE_SUBSCRIPTION"))
+                        .reasonCode("NO_ACTIVE_SUBSCRIPTION")
                         .build();
             }
             int visitLimitRemaining = subResp.getRemainingLimit();
@@ -777,6 +779,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                         .allowed(false)
                         .status("INELIGIBLE")
                         .reason(localizeEligibilityReason("VISIT_LIMIT_EXCEEDED"))
+                        .reasonCode("VISIT_LIMIT_EXCEEDED")
                         .build();
             }
             return GymEntranceEligibilityResponse.builder()
@@ -788,6 +791,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     .allowed(false)
                     .status("INELIGIBLE")
                     .reason(localizeEligibilityReason("NO_ACTIVE_SUBSCRIPTION"))
+                    .reasonCode("NO_ACTIVE_SUBSCRIPTION")
                     .build();
         }
     }
