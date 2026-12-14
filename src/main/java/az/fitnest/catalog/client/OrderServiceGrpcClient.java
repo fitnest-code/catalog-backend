@@ -106,6 +106,18 @@ public class OrderServiceGrpcClient {
                 .checkIn(builder.build());
     }
 
+    /** @return empty when changed, otherwise the refusal code */
+    public String changeVisitCategory(Long userId, Long gymId, Long visitId, Long categoryId,
+                                      boolean subcategory, double singlePrice, double unlimitedPrice) {
+        return blockingStub
+                .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
+                .changeVisitCategory(az.fitnest.order.grpc.ChangeVisitCategoryRequest.newBuilder()
+                        .setUserId(userId).setGymId(gymId).setVisitId(visitId).setCategoryId(categoryId)
+                        .setSubcategory(subcategory).setSinglePrice(singlePrice).setUnlimitedPrice(unlimitedPrice)
+                        .build())
+                .getError();
+    }
+
     public az.fitnest.order.grpc.GetHomeGymContextResponse getHomeGymContext(Long userId, Long subscriptionId) {
         az.fitnest.order.grpc.GetHomeGymContextRequest request =
                 az.fitnest.order.grpc.GetHomeGymContextRequest.newBuilder()

@@ -1,6 +1,7 @@
 package az.fitnest.catalog.controller;
 
 import az.fitnest.catalog.dto.v5.GymDetailResponseV5;
+import az.fitnest.catalog.dto.v5.GymEntranceCategoryRequestV5;
 import az.fitnest.catalog.dto.v5.GymEntranceEligibilityRequestV5;
 import az.fitnest.catalog.dto.v5.GymEntranceEligibilityResponseV5;
 import az.fitnest.catalog.dto.v5.GymEntranceScanRequestV5;
@@ -14,11 +15,13 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -65,8 +68,22 @@ public class GymV5Controller {
             @AuthenticationPrincipal Object principal,
             @Valid @RequestBody GymEntranceScanRequestV5 request,
             @RequestHeader(value = "User-Agent", required = false) String userAgent) {
+        return guarded(() -> entranceService.scan(principal, request, userAgent));
+    }
+
+    @PatchMapping("/entrance/{visitId:\\d+}/category")
+    @Operation(summary = "Correct the zone right after an entry (once)",
+            description = "visitId = result.visitId of the scan. Allowed only when the scan returned categoryChangeSeconds.")
+    public ResponseEntity<GymEntranceScanResponseV5> changeCategory(
+            @AuthenticationPrincipal Object principal, @PathVariable Long visitId,
+            @Valid @RequestBody GymEntranceCategoryRequestV5 request) {
+        return guarded(() -> entranceService.changeCategory(principal, visitId, request.categoryId()));
+    }
+
+    /** Every refusal, whatever raised it, reaches the app as ENTRY_REJECTED + reason. */
+    private static ResponseEntity<GymEntranceScanResponseV5> guarded(Supplier<GymEntranceScanResponseV5> call) {
         try {
-            var response = entranceService.scan(principal, request, userAgent);
+            var response = call.get();
             return ResponseEntity.status(statusFor(response)).body(response);
         } catch (ResponseStatusException e) {
             return rejected(e.getStatusCode().value(), e.getReason());
@@ -76,7 +93,7 @@ public class GymV5Controller {
             return "error.invalid_qr_code".equals(e.getMessage())
                     ? rejected(400, "INVALID_QR_CODE") : rejected(401, "UNAUTHORIZED");
         } catch (Exception e) {
-            log.error("QR scan v5 failed", e);
+            log.error("QR entrance v5 failed", e);
             return rejected(500, "TECHNICAL_ERROR");
         }
     }

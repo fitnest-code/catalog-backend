@@ -111,6 +111,6 @@ class GymEntranceScanPayloadTest {
         assertEquals("HOME_UNLIMITED", response.entryType());
         assertEquals(4L, response.homeVisitsThisPeriod());
         assertEquals(2L, response.standardVisitsUsed());
-        assertEquals(144, response.standardVisitsLimit());
+        assertEquals(12, response.standardVisitsLimit());
     }
 }

@@ -385,7 +385,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         String packageName = null;
         long subscriptionId = 0;
         int totalLimit = 0;
-        boolean homeGymMode = false;
         GymEntranceHistory firstEntry = null;
 
         Double amount = 0.0;
@@ -425,7 +424,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     long userPackageId = subResp.getPackageId();
                     subscriptionId = subResp.getSubscriptionId();
                     totalLimit = subResp.getTotalLimit();
-                    homeGymMode = subResp.getHomeGymMode();
                     packageId = userPackageId;
                     var packageContext = homeGymRuleService.packageContext(userPackageId);
                     packageName = packageContext.name();
@@ -491,7 +489,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                         homeVisitsThisPeriod = context.getHomeVisitsThisPeriod();
                         standardVisitsUsed = context.getStandardVisitsThisPeriod();
                         // shortcut: 12 mirrors order's standard monthly limit; send it over gRPC if it becomes configurable.
-                        standardVisitsLimit = homeGymMode && homeGymId != null ? Math.min(totalLimit, 12) : totalLimit;
+                        standardVisitsLimit = Math.min(totalLimit, 12);
                     }
                 } catch (Exception e) {
                     log.warn("Counters unavailable for repeated scan, userId={}: {}", userId, e.getMessage());
@@ -668,7 +666,8 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .availableHours(availableHours)
                 .packageName(packageName)
                 .build();
-        return new CategoryScanOutcome(scanResponse, amount, categoryId);
+        // A repeated scan shows the first entry, so also its zone and not the one picked now.
+        return new CategoryScanOutcome(scanResponse, amount, firstEntry != null ? firstEntry.getCategoryId() : categoryId);
     }
 
     private String emptyToNull(String value) {

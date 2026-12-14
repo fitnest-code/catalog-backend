@@ -24,7 +24,7 @@ class GymV5ControllerScanTest {
     private final GymEntranceService classic = mock(GymEntranceService.class);
     private final GymV5Controller controller = new GymV5Controller(null,
             new GymEntranceV5Service(classic, mock(GymRepository.class), null,
-                    new CategoryEntryPriceResolver(null, null, null), null, null), null);
+                    new CategoryEntryPriceResolver(null, null, null), null, null, null), null);
 
     @Test
     void homeGymConfirmationIsAConflictWithoutAnError() {
