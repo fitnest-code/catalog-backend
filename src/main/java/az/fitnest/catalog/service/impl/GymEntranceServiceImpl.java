@@ -547,7 +547,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                                 gym.getName(),
                                 resolution != null ? resolution.availableHours() : null,
                                 qrScanId,
-                                categoryId);
+                                categoryId,
+                                // Only subcategories carry their own price.
+                                categorySinglePrice != null);
 
                 decision = orderResponse.getDecision() != null && !orderResponse.getDecision().isBlank()
                         ? orderResponse.getDecision() : null;
@@ -625,7 +627,10 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .userLongitude(GeoDistance.isValidCoordinate(lat, lng) ? lng : null)
                 .distanceMeters(scanDistanceMeters != null && Double.isFinite(scanDistanceMeters) ? scanDistanceMeters : null)
                 .build();
-        gymEntranceHistoryRepository.save(history);
+        // Only a question to the user so far: declining it must leave no trace (SCRUM-237).
+        if (!"HOME_GYM_CONFIRMATION_REQUIRED".equals(decision)) {
+            gymEntranceHistoryRepository.save(history);
+        }
 
         String userLanguage = getUserLanguage(userId);
         String localizedName = getLocalizedGymName(gym, userLanguage);

@@ -7,6 +7,7 @@ import az.fitnest.catalog.model.entity.GymEntranceHistory;
 import az.fitnest.catalog.repository.GymEntranceHistoryRepository;
 import az.fitnest.catalog.repository.GymRepository;
 import az.fitnest.catalog.repository.ReservationRepository;
+import az.fitnest.catalog.service.category.CategoryEntryPriceResolver;
 import az.fitnest.catalog.service.homegym.HomeGymRuleService;
 import az.fitnest.catalog.service.impl.GymEntranceServiceImpl;
 import az.fitnest.catalog.service.visithistory.VisitAttemptEventPublisher;
@@ -42,6 +43,7 @@ class GymEntranceScanPayloadTest {
     @Mock UserServiceGrpcClient userServiceGrpcClient;
     @Mock HomeGymRuleService homeGymRuleService;
     @Mock VisitAttemptEventPublisher visitAttemptEventPublisher;
+    @Mock CategoryEntryPriceResolver categoryEntryPriceResolver;
 
     @InjectMocks GymEntranceServiceImpl service;
 
@@ -66,12 +68,29 @@ class GymEntranceScanPayloadTest {
     @Test
     void firstScanOfferCarriesTheScannedGymId() {
         when(orderServiceGrpcClient.checkIn(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any()))
+                any(), any(), any(), any(), any(), any(), any(), any(),
+                org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(CheckInResponse.newBuilder().setDecision("ENTERED_OFFER_HOME_GYM").build());
 
         var response = service.scanGymQrEntrance(7L, "253", 40.4, 49.8, "iOS", null, null, null);
 
         assertEquals(253L, response.targetGymId());
+    }
+
+    @Test
+    void unconfirmedHomeGymSubcategoryLeavesNoHistory() {
+        when(categoryEntryPriceResolver.resolve(any(), eq(3L), eq(42L)))
+                .thenReturn(new CategoryEntryPriceResolver.Prices(7.0, 0.0, 42L, true));
+        when(orderServiceGrpcClient.checkIn(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any(),
+                any(), any(), eq(7.0), any(), any(), any(), any(), eq(42L), eq(true)))
+                .thenReturn(CheckInResponse.newBuilder().setDecision("HOME_GYM_CONFIRMATION_REQUIRED")
+                        .setConfirmationType("SWITCH_TO_STANDARD").setConfirmationToken("c-1").build());
+
+        var response = service.scanGymQrEntrance(7L, "253", 40.4, 49.8, "iOS", null, null, null, 42L).response();
+
+        assertEquals("HOME_GYM_CONFIRMATION_REQUIRED", response.decision());
+        assertEquals("c-1", response.confirmationToken());
+        org.mockito.Mockito.verify(gymEntranceHistoryRepository, org.mockito.Mockito.never()).save(any());
     }
 
     @Test

@@ -54,7 +54,7 @@ public class OrderServiceGrpcClient {
                                                         String gymName, String availableHours,
                                                         String qrScanId) {
         return checkIn(userId, gymId, consumeFrozen, confirmation, confirmationToken, timeSlotRuleId,
-                pricePackage, singlePrice, unlimitedPrice, gymName, availableHours, qrScanId, null);
+                pricePackage, singlePrice, unlimitedPrice, gymName, availableHours, qrScanId, null, false);
     }
 
     public az.fitnest.order.grpc.CheckInResponse checkIn(Long userId, Long gymId, boolean consumeFrozen,
@@ -62,11 +62,13 @@ public class OrderServiceGrpcClient {
                                                         Long timeSlotRuleId, String pricePackage,
                                                         Double singlePrice, Double unlimitedPrice,
                                                         String gymName, String availableHours,
-                                                        String qrScanId, Long categoryId) {
+                                                        String qrScanId, Long categoryId,
+                                                        boolean subcategory) {
         az.fitnest.order.grpc.CheckInRequest.Builder builder = az.fitnest.order.grpc.CheckInRequest.newBuilder()
                 .setUserId(userId)
                 .setGymId(gymId)
-                .setConsumeFrozen(consumeFrozen);
+                .setConsumeFrozen(consumeFrozen)
+                .setSubcategory(subcategory);
         if (confirmation != null) {
             builder.setConfirmation(confirmation);
         }

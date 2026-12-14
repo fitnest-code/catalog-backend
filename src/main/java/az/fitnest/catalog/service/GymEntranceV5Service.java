@@ -1,6 +1,7 @@
 package az.fitnest.catalog.service;
 
 import az.fitnest.catalog.dto.response.GymEntranceEligibilityResponse;
+import az.fitnest.catalog.dto.response.GymEntranceScanResponse;
 import az.fitnest.catalog.dto.v5.GymEntranceEligibilityRequestV5;
 import az.fitnest.catalog.dto.v5.GymEntranceEligibilityResponseV5;
 import az.fitnest.catalog.dto.v5.GymEntranceScanRequestV5;
@@ -81,7 +82,22 @@ public class GymEntranceV5Service {
         }
         boolean entered = outcome.response() != null && outcome.response().isAllowed();
         return new GymEntranceScanResponseV5(
-                outcome.response(), request.categoryId(), categoryName, entered ? outcome.amount() : null);
+                outcome.response(), request.categoryId(), categoryName, entered ? outcome.amount() : null,
+                errorOf(outcome.response()));
+    }
+
+    /** Null when the user entered, must confirm, or re-scanned (the app shows the first entry for that). */
+    private static GymEntranceScanResponseV5.EntryError errorOf(GymEntranceScanResponse result) {
+        if (result == null) {
+            return GymEntranceScanResponseV5.EntryError.rejected("CHECKIN_FAILED");
+        }
+        if (result.isAllowed()
+                || "CONFIRMATION_REQUIRED".equals(result.decision())
+                || "HOME_GYM_CONFIRMATION_REQUIRED".equals(result.decision())
+                || "ALREADY_SCANNED_TODAY".equals(result.reason())) {
+            return null;
+        }
+        return GymEntranceScanResponseV5.EntryError.rejected(result.reason());
     }
 
     /** Shared with the Primary Gym v4-style path: category mandatory only when the gym needs a selection. */
