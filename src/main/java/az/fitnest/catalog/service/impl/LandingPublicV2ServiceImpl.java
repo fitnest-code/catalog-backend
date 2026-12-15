@@ -185,6 +185,8 @@ public class LandingPublicV2ServiceImpl implements LandingPublicV2Service {
                 .rayon(hasAddress
                         ? publicText(AzerbaijanLocations.canonicalRayon(gym.getAddress().getRayon()), 80)
                         : null)
+                .latitude(hasAddress ? gym.getAddress().getLatitude() : null)
+                .longitude(hasAddress ? gym.getAddress().getLongitude() : null)
                 .category(publicText(categoryName, 160))
                 .categories(categories)
                 .categoryItems(categoryItems)

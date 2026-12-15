@@ -14,6 +14,8 @@ public record LandingGymCardV2Response(
         String location,
         String city,
         String rayon,
+        Double latitude,
+        Double longitude,
         String category,
         List<String> categories,
         List<LandingCategoryItem> categoryItems,
