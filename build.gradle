@@ -49,6 +49,8 @@ dependencies {
 
     // DB (pin for reproducible builds)
     runtimeOnly "org.postgresql:postgresql:42.7.10"
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
 
     // Feign (pin; not managed by Boot BOM)
     implementation "io.github.openfeign:feign-hc5:13.9.2"
