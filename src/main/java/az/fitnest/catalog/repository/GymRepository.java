@@ -456,4 +456,8 @@ public interface GymRepository
     @Modifying
     @Query("update Gym g set g.newGymPushSentAt = null where g.id = :id and g.newGymPushSentAt = :sentAt")
     int releaseNewGymPush(@Param("id") Long id, @Param("sentAt") LocalDateTime sentAt);
+
+    /** Dashboard: names only, without the list graph. */
+    @org.springframework.data.jpa.repository.Query("SELECT g.id, g.name FROM Gym g WHERE g.id IN :ids")
+    List<Object[]> findNamesByIdIn(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
 }

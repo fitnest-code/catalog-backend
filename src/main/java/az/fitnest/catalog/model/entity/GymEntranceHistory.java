@@ -8,7 +8,8 @@ import lombok.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "gym_entrance_history")
+@Table(name = "gym_entrance_history", indexes =
+        @jakarta.persistence.Index(name = "idx_gym_entrance_history_scan_date", columnList = "scan_date"))
 @Data
 @EqualsAndHashCode(callSuper = true)
 @Builder
