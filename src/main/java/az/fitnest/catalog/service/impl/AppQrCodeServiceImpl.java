@@ -3,12 +3,15 @@ package az.fitnest.catalog.service.impl;
 import az.fitnest.catalog.dto.response.AppQrReportResponse;
 import az.fitnest.catalog.model.entity.AppQrCode;
 import az.fitnest.catalog.repository.AppQrCodeRepository;
+import az.fitnest.catalog.repository.AppQrDailyScanRepository;
 import az.fitnest.catalog.service.AppQrCodeService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.Locale;
 
 @Service
@@ -20,6 +23,7 @@ public class AppQrCodeServiceImpl implements AppQrCodeService {
     public static final String GOOGLE_PLAY_URL = "https://play.google.com/store/apps/details?id=az.fitnest&hl=en&pli=1";
 
     private final AppQrCodeRepository appQrCodeRepository;
+    private final AppQrDailyScanRepository appQrDailyScanRepository;
 
     @Override
     @Transactional
@@ -36,6 +40,7 @@ public class AppQrCodeServiceImpl implements AppQrCodeService {
         });
 
         int updatedRows = appQrCodeRepository.incrementScanCount(normalizedMode);
+        appQrDailyScanRepository.increment(LocalDate.now(ZoneId.of("Asia/Baku")), normalizedMode);
         log.info("Incremented scan count for app QR code mode: {}, updated rows: {}", normalizedMode, updatedRows);
 
         return determineTargetUrl(userAgent);
