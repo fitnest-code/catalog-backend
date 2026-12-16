@@ -12,6 +12,7 @@ import az.fitnest.catalog.dto.response.LandingGymFiltersResponse;
 import az.fitnest.catalog.dto.response.LandingStatsResponse;
 import az.fitnest.catalog.dto.response.LandingStoreCardResponse;
 import az.fitnest.catalog.dto.response.LandingStoreDetailResponse;
+import az.fitnest.catalog.dto.response.LandingStoreDiscountResponse;
 import az.fitnest.catalog.dto.response.LandingStoreFiltersResponse;
 import az.fitnest.catalog.exception.ResourceNotFoundException;
 import az.fitnest.catalog.mapper.GymMapper;
@@ -577,6 +578,14 @@ public class LandingPublicServiceImpl implements LandingPublicService {
                 .map(percent -> percent + "%")
                 .toList();
 
+        List<LandingStoreDiscountResponse> packageDiscounts = store.getDiscounts() == null
+                ? List.of()
+                : store.getDiscounts().stream()
+                .filter(discount -> discount.getPackageId() != null && discount.getPercent() != null)
+                .sorted(Comparator.comparing(StoreDiscount::getPackageId))
+                .map(discount -> new LandingStoreDiscountResponse(discount.getPackageId(), discount.getPercent()))
+                .toList();
+
         boolean isNew = store.getCreatedDate() != null
                 && store.getCreatedDate().isAfter(LocalDateTime.now().minusDays(30));
 
@@ -593,6 +602,9 @@ public class LandingPublicServiceImpl implements LandingPublicService {
                 .phone(publicText(store.getPhone(), 32))
                 .workHoursText(toWorkHoursText(store.getWorkHours()))
                 .socialUrl(publicUrl(store.getSocialLink() != null ? store.getSocialLink().getUrl() : null))
+                .packageDiscounts(packageDiscounts)
+                .latitude(publicLatitude(store.getAddress() != null ? store.getAddress().getLatitude() : null))
+                .longitude(publicLongitude(store.getAddress() != null ? store.getAddress().getLongitude() : null))
                 .build();
     }
 

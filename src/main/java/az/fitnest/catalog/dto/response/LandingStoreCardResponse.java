@@ -19,6 +19,10 @@ public record LandingStoreCardResponse(
         String workHoursText,
         List<String> discounts,
         Boolean isNew,
-        String socialUrl
+        String socialUrl,
+        @Schema(description = "Which package gives which discount")
+        List<LandingStoreDiscountResponse> packageDiscounts,
+        Double latitude,
+        Double longitude
 ) {
 }
