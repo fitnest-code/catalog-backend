@@ -29,46 +29,56 @@ public interface GymEntranceHistoryRepository extends JpaRepository<GymEntranceH
     @org.springframework.data.jpa.repository.Query(
             "SELECT h.gymId, COUNT(h.id), COALESCE(SUM(h.amount), 0) " +
             "FROM GymEntranceHistory h " +
-            "WHERE h.status IN ('ELIGIBLE', 'Uğurlu') AND h.scanDate BETWEEN :start AND :end " +
+            "WHERE h.status IN ('ELIGIBLE', 'Uğurlu') AND h.scanDate BETWEEN :start AND :end AND h.userId NOT IN :excluded " +
             "GROUP BY h.gymId " +
             "ORDER BY SUM(h.amount) DESC")
     List<Object[]> aggregateObligationsByGym(
             @org.springframework.data.repository.query.Param("start") java.time.LocalDateTime start,
-            @org.springframework.data.repository.query.Param("end") java.time.LocalDateTime end);
+            @org.springframework.data.repository.query.Param("end") java.time.LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
 
     /** Dashboard top gyms: scans, unique users, amount. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT h.gymId, COUNT(h.id), COUNT(DISTINCT h.userId), COALESCE(SUM(h.amount), 0) " +
             "FROM GymEntranceHistory h " +
-            "WHERE h.status IN ('ELIGIBLE', 'Uğurlu') AND h.scanDate BETWEEN :start AND :end " +
+            "WHERE h.status IN ('ELIGIBLE', 'Uğurlu') AND h.scanDate BETWEEN :start AND :end AND h.userId NOT IN :excluded " +
             "GROUP BY h.gymId " +
             "ORDER BY COUNT(h.id) DESC")
     List<Object[]> aggregateTopGymsByScans(
             @org.springframework.data.repository.query.Param("start") java.time.LocalDateTime start,
-            @org.springframework.data.repository.query.Param("end") java.time.LocalDateTime end);
+            @org.springframework.data.repository.query.Param("end") java.time.LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
 
     /** Daily obligation amount sparkline. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT CAST(h.scanDate AS LocalDate), COALESCE(SUM(h.amount), 0) " +
             "FROM GymEntranceHistory h " +
-            "WHERE h.status IN ('ELIGIBLE', 'Uğurlu') AND h.scanDate BETWEEN :start AND :end " +
+            "WHERE h.status IN ('ELIGIBLE', 'Uğurlu') AND h.scanDate BETWEEN :start AND :end AND h.userId NOT IN :excluded " +
             "GROUP BY CAST(h.scanDate AS LocalDate) " +
             "ORDER BY CAST(h.scanDate AS LocalDate)")
     List<Object[]> sumObligationByDay(
             @org.springframework.data.repository.query.Param("start") java.time.LocalDateTime start,
-            @org.springframework.data.repository.query.Param("end") java.time.LocalDateTime end);
+            @org.springframework.data.repository.query.Param("end") java.time.LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
 
     /** Daily successful QR scan sparkline. */
     @org.springframework.data.jpa.repository.Query(
             "SELECT CAST(h.scanDate AS LocalDate), COUNT(h.id) " +
             "FROM GymEntranceHistory h " +
             "WHERE h.status IN ('ELIGIBLE', 'Uğurlu', 'SUCCESSFUL', 'SUCCESS', 'APPROVED') " +
-            "AND h.scanDate BETWEEN :start AND :end " +
+            "AND h.scanDate BETWEEN :start AND :end AND h.userId NOT IN :excluded " +
             "GROUP BY CAST(h.scanDate AS LocalDate) " +
             "ORDER BY CAST(h.scanDate AS LocalDate)")
     List<Object[]> countScansByDay(
             @org.springframework.data.repository.query.Param("start") java.time.LocalDateTime start,
-            @org.springframework.data.repository.query.Param("end") java.time.LocalDateTime end);
+            @org.springframework.data.repository.query.Param("end") java.time.LocalDateTime end,
+            @org.springframework.data.repository.query.Param("excluded") List<Long> excluded);
+
+    /** Dashboard: user, moment and price of every entry these customers made. */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT h.userId, h.scanDate, COALESCE(h.amount, 0) FROM GymEntranceHistory h " +
+            "WHERE h.status IN ('ELIGIBLE', 'Uğurlu') AND h.userId IN :userIds")
+    List<Object[]> findEntriesOf(@org.springframework.data.repository.query.Param("userIds") java.util.Collection<Long> userIds);
 
     void deleteByGymIdAndPackageId(Long gymId, Long packageId);
     void deleteByGymIdAndPackageIdIsNull(Long gymId);
