@@ -1,5 +1,6 @@
 package az.fitnest.catalog.service.dashboard;
 
+import az.fitnest.catalog.dto.dashboard.DashboardGymEntryRecord;
 import az.fitnest.catalog.dto.dashboard.DashboardGymObligationItem;
 import az.fitnest.catalog.dto.dashboard.DashboardGymObligationsResponse;
 import az.fitnest.catalog.dto.dashboard.DashboardQrSparklineResponse;
@@ -43,11 +44,13 @@ public class DashboardGymService {
     private final AppQrCodeRepository appQrCodeRepository;
     private final AppQrDailyScanRepository appQrDailyScanRepository;
 
-    public DashboardGymObligationsResponse getObligations(LocalDate dateFrom, LocalDate dateTo) {
+    public DashboardGymObligationsResponse getObligations(
+            LocalDate dateFrom, LocalDate dateTo, Set<Long> excludedUserIds) {
         Period period = Period.of(dateFrom, dateTo);
-        List<DashboardGymObligationItem> items = loadObligationItems(period.start(), period.end());
+        List<Long> excluded = orNobody(excludedUserIds);
+        List<DashboardGymObligationItem> items = loadObligationItems(period.start(), period.end(), excluded);
         DailySeries byDay = DailySeries.of(
-                gymEntranceHistoryRepository.sumObligationByDay(period.previousStart(), period.end()));
+                gymEntranceHistoryRepository.sumObligationByDay(period.previousStart(), period.end(), excluded));
         double total = items.stream().mapToDouble(DashboardGymObligationItem::amount).sum();
         double previous = byDay.sum(period.previousFrom(), period.dayBefore());
         return new DashboardGymObligationsResponse(
@@ -60,10 +63,12 @@ public class DashboardGymService {
                 period.to().toString());
     }
 
-    public DashboardQrSparklineResponse getQrSparkline(LocalDate dateFrom, LocalDate dateTo) {
+    public DashboardQrSparklineResponse getQrSparkline(
+            LocalDate dateFrom, LocalDate dateTo, Set<Long> excludedUserIds) {
         Period period = Period.of(dateFrom, dateTo);
+        List<Long> excluded = orNobody(excludedUserIds);
         DailySeries byDay = DailySeries.of(
-                gymEntranceHistoryRepository.countScansByDay(period.previousStart(), period.end()));
+                gymEntranceHistoryRepository.countScansByDay(period.previousStart(), period.end(), excluded));
         double count = byDay.sum(period.from(), period.to());
         double previous = byDay.sum(period.previousFrom(), period.dayBefore());
         Map<String, Long> totals = appQrCodeRepository.findAll().stream()
@@ -97,13 +102,16 @@ public class DashboardGymService {
                 byDay.between(graphFrom, period.to()));
     }
 
-    public DashboardTopGymsResponse getTopGyms(LocalDate dateFrom, LocalDate dateTo, int limit) {
+    public DashboardTopGymsResponse getTopGyms(
+            LocalDate dateFrom, LocalDate dateTo, int limit, Set<Long> excludedUserIds) {
         Period period = Period.of(dateFrom, dateTo);
+        List<Long> excluded = orNobody(excludedUserIds);
         int capped = Math.min(Math.max(limit, 1), 50);
 
-        List<Object[]> current = gymEntranceHistoryRepository.aggregateTopGymsByScans(period.start(), period.end());
+        List<Object[]> current = gymEntranceHistoryRepository.aggregateTopGymsByScans(
+                period.start(), period.end(), excluded);
         List<Object[]> previous = gymEntranceHistoryRepository.aggregateTopGymsByScans(
-                period.previousStart(), period.previousEnd());
+                period.previousStart(), period.previousEnd(), excluded);
         current = current.subList(0, Math.min(capped, current.size()));
         Map<Long, Long> prevScans = new HashMap<>();
         for (Object[] row : previous) {
@@ -138,8 +146,22 @@ public class DashboardGymService {
         return new DashboardTopGymsResponse(top, period.from().toString(), period.to().toString());
     }
 
-    private List<DashboardGymObligationItem> loadObligationItems(LocalDateTime start, LocalDateTime end) {
-        List<Object[]> rows = gymEntranceHistoryRepository.aggregateObligationsByGym(start, end);
+    /** Every entry these customers ever made, for visit counts and what is still owed for them. */
+    public List<DashboardGymEntryRecord> entriesOf(List<Long> userIds) {
+        return userIds.isEmpty() ? List.of() : gymEntranceHistoryRepository.findEntriesOf(userIds).stream()
+                .map(row -> new DashboardGymEntryRecord(
+                        (Long) row[0], (LocalDateTime) row[1], ((Number) row[2]).doubleValue()))
+                .toList();
+    }
+
+    /** For NOT IN, which must not get an empty list. */
+    private static List<Long> orNobody(Set<Long> userIds) {
+        return userIds.isEmpty() ? List.of(-1L) : List.copyOf(userIds);
+    }
+
+    private List<DashboardGymObligationItem> loadObligationItems(
+            LocalDateTime start, LocalDateTime end, List<Long> excluded) {
+        List<Object[]> rows = gymEntranceHistoryRepository.aggregateObligationsByGym(start, end, excluded);
         if (rows.isEmpty()) {
             return List.of();
         }
