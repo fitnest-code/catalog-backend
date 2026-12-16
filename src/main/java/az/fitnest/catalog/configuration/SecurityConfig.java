@@ -54,6 +54,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/media/stream/**").permitAll()
                         .requestMatchers("/api/v1/public/**").permitAll()
                         .requestMatchers("/api/v2/public/**").permitAll()
+                        .requestMatchers("/landing/v1/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated()
                 )

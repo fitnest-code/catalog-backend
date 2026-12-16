@@ -1,5 +1,6 @@
 package az.fitnest.catalog.configuration;
 
+import az.fitnest.catalog.landing.LandingCache;
 import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.model.entity.GymEntranceHistory;
 import az.fitnest.catalog.model.entity.StoreDiscount;
@@ -19,7 +20,8 @@ import static org.mockito.Mockito.when;
 class CatalogCacheListenerTest {
 
     private final ConcurrentMapCacheManager caches = new ConcurrentMapCacheManager();
-    private final CatalogCacheListener listener = new CatalogCacheListener(null, caches);
+    private final LandingCache landingCache = new LandingCache();
+    private final CatalogCacheListener listener = new CatalogCacheListener(null, caches, landingCache);
 
     @BeforeEach
     void fillCachesAndOpenTransaction() {
@@ -63,6 +65,19 @@ class CatalogCacheListenerTest {
         save(new GymEntranceHistory());
         TransactionSynchronizationUtils.triggerAfterCommit();
         assertCached(true, true);
+    }
+
+    @Test
+    void theWebsiteGetsFreshDataAfterAGymOrStoreChange() {
+        assertEquals("old", landingCache.get("catalog", () -> "old"));
+        save(new GymEntranceHistory());
+        TransactionSynchronizationUtils.triggerAfterCommit();
+        assertEquals("old", landingCache.get("catalog", () -> "new"));
+
+        save(new StoreDiscount(1L, 5));
+        assertEquals("old", landingCache.get("catalog", () -> "new"), "not before the commit");
+        TransactionSynchronizationUtils.triggerAfterCommit();
+        assertEquals("new", landingCache.get("catalog", () -> "new"));
     }
 
     private void save(Object entity) {

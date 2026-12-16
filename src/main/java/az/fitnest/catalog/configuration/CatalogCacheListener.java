@@ -1,5 +1,6 @@
 package az.fitnest.catalog.configuration;
 
+import az.fitnest.catalog.landing.LandingCache;
 import az.fitnest.catalog.model.entity.AppQrCode;
 import az.fitnest.catalog.model.entity.AppQrDailyScan;
 import az.fitnest.catalog.model.entity.GymAdmin;
@@ -68,6 +69,7 @@ public class CatalogCacheListener implements PostInsertEventListener, PostUpdate
 
     private final EntityManagerFactory entityManagerFactory;
     private final CacheManager cacheManager;
+    private final LandingCache landingCache;
 
     // One object each: Spring keeps these in a set, so a save that writes 50 rows still clears once.
     private final TransactionSynchronization clearGyms = clearAfterCommit(GYM_CACHES);
@@ -129,6 +131,7 @@ public class CatalogCacheListener implements PostInsertEventListener, PostUpdate
         return new TransactionSynchronization() {
             @Override
             public void afterCommit() {
+                landingCache.clear();
                 for (String name : names) {
                     try {
                         Cache cache = cacheManager.getCache(name);
