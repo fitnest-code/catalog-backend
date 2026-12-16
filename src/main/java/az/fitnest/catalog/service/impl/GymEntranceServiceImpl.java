@@ -488,8 +488,8 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                         entryType = gymId.equals(homeGymId) ? "HOME_UNLIMITED" : "STANDARD";
                         homeVisitsThisPeriod = context.getHomeVisitsThisPeriod();
                         standardVisitsUsed = context.getStandardVisitsThisPeriod();
-                        // shortcut: 12 mirrors order's standard monthly limit; send it over gRPC if it becomes configurable.
-                        standardVisitsLimit = Math.min(totalLimit, 12);
+                        // shortcut: mirrors order's HomeGymLimits.oneMonthOf (12); send it over gRPC if it becomes configurable.
+                        standardVisitsLimit = totalLimit < 24 ? totalLimit : 12;
                     }
                 } catch (Exception e) {
                     log.warn("Counters unavailable for repeated scan, userId={}: {}", userId, e.getMessage());
