@@ -578,6 +578,8 @@ public class GymWriteServiceImpl implements GymWriteService {
     }
 
     @Transactional
+    // Native deletes: CatalogCacheListener does not see them.
+    @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-detail", "gym-images", "home-eligible-gym-count", "gym-count-by-category", "gym-count-by-subscription", "landing-gyms", "landing-home-gyms", "landing-gym-detail", "landing-gym-filters", "landing-gyms-v2", "landing-gym-detail-v2", "landing-gym-logos", "landing-stats", "landing-media-public"}, allEntries = true)
     public void deleteAllGyms() {
         List<String> filesToDelete = new ArrayList<>();
         try {
