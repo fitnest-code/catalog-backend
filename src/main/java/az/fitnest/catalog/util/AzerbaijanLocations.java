@@ -242,12 +242,20 @@ public final class AzerbaijanLocations {
 
     /**
      * Apply city+rayon rules: canonicalize city; keep rayon only for Bakı.
+     * The map often names only the district: "Xətai rayonu" as a city means Bakı, Xətai.
      */
     public static String[] normalizeCityAndRayon(String cityRaw, String rayonRaw) {
         String city = canonical(cityRaw);
+        String rayonInCity = city == null || CITIES.contains(city) ? null : canonicalRayon(cityRaw);
+        if (rayonInCity != null) {
+            city = BAKI;
+        }
         String rayon = null;
         if (isBaki(city)) {
             rayon = canonicalRayon(rayonRaw);
+            if (rayon == null) {
+                rayon = rayonInCity;
+            }
         }
         return new String[]{city, rayon};
     }
