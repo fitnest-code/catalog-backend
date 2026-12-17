@@ -2,18 +2,24 @@ package az.fitnest.catalog.landing.dto;
 
 import java.util.List;
 
-/** {@code photoUrl} is the first real photo; {@code coverImageUrl} is usually the logo. */
+/**
+ * {@code photoUrls} are the first real photos, {@code photoUrl} is one of them; {@code coverImageUrl} is usually the logo.
+ * {@code summary} is the start of the description, enough for a card; {@code accessMemberships} is lowest first.
+ */
 public record LandingGymCard(
         String gymId,
         String name,
         String coverImageUrl,
         String photoUrl,
+        List<String> photoUrls,
+        String summary,
         String location,
         String city,
         String rayon,
         Double latitude,
         Double longitude,
         List<LandingCategory> categories,
-        String minEntryMembership
+        String minEntryMembership,
+        List<String> accessMemberships
 ) {
 }

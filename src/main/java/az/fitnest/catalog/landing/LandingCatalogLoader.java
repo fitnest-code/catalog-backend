@@ -1,13 +1,15 @@
 package az.fitnest.catalog.landing;
 
 import az.fitnest.catalog.client.OrderServiceGrpcClient;
-import az.fitnest.catalog.landing.LandingCatalog.GymEntry;
+import az.fitnest.catalog.landing.LandingCatalog.Entry;
+import az.fitnest.catalog.landing.LandingCatalog.Listing;
 import az.fitnest.catalog.landing.LandingCatalog.Localized;
 import az.fitnest.catalog.landing.dto.LandingCategory;
+import az.fitnest.catalog.landing.dto.LandingFilters;
 import az.fitnest.catalog.landing.dto.LandingGymCard;
 import az.fitnest.catalog.landing.dto.LandingGymDetail;
-import az.fitnest.catalog.landing.dto.LandingGymFilters;
 import az.fitnest.catalog.landing.dto.LandingLogo;
+import az.fitnest.catalog.landing.dto.LandingPlace;
 import az.fitnest.catalog.landing.dto.LandingStats;
 import az.fitnest.catalog.landing.dto.LandingStoreCard;
 import az.fitnest.catalog.mapper.GymMapper;
@@ -74,6 +76,8 @@ class LandingCatalogLoader {
     static final String MEDIA_PATH = "/landing/v1/media/";
 
     private static final int MAX_GALLERY_IMAGES = 16;
+    private static final int MAX_CARD_PHOTOS = 6;
+    private static final int MAX_SUMMARY_CHARS = 320;
     private static final int MAX_AMENITIES = 24;
     private static final int MAX_CATEGORIES = 8;
     private static final int MAX_LOGOS = 500;
@@ -125,31 +129,62 @@ class LandingCatalogLoader {
         for (LandingLanguage language : LandingLanguage.values()) {
             byLanguage.put(language, localize(gyms, photos, tiers, language, translations, media));
         }
-        List<LandingStoreCard> storeCards = stores.stream().map(store -> storeCard(store, media)).toList();
+        Listing<LandingStoreCard> storeList = storeList(stores, planNames, media);
         List<LandingLogo> logos = gymImageRepository.findActiveGymLogos(MAX_LOGOS).stream()
                 .map(logo -> new LandingLogo(String.valueOf(logo.getGymId()), logo.getName(), media.url(logo.getUrl())))
                 .filter(logo -> logo.logoUrl() != null)
                 .toList();
-        return new LandingCatalog(Collections.unmodifiableMap(byLanguage), storeCards, logos, stats(tiers, plans),
-                Set.copyOf(media.ids));
+        return new LandingCatalog(Collections.unmodifiableMap(byLanguage), storeList, logos,
+                stats(tiers, stores.size(), plans), Set.copyOf(media.ids));
     }
 
     private Localized localize(List<Gym> gyms, Map<Long, List<String>> photos, Map<Long, List<String>> tiers,
                                LandingLanguage language, Translations translations, Media media) {
-        List<GymEntry> entries = new ArrayList<>(gyms.size());
+        List<Entry<LandingGymCard>> entries = new ArrayList<>(gyms.size());
         Map<Long, LandingGymDetail> details = HashMap.newHashMap(gyms.size());
-        Map<String, Integer> categoryCounts = new HashMap<>();
         for (Gym gym : gyms) {
             LandingGymDetail detail = detail(gym, photos.getOrDefault(gym.getId(), List.of()),
                     tiers.get(gym.getId()), language, translations, media);
             LandingGymCard card = detail.card();
             details.put(gym.getId(), detail);
-            entries.add(new GymEntry(card, Stream.of(card.name(), card.location(), card.city(), card.rayon(),
-                    detail.description()).filter(Objects::nonNull).map(LandingText::fold)
-                    .collect(Collectors.joining("\n"))));
-            card.categories().forEach(category -> categoryCounts.merge(category.name(), 1, Integer::sum));
+            entries.add(new Entry<>(card.gymId(), card,
+                    place(card.gymId(), card.coverImageUrl(), card.latitude(), card.longitude()),
+                    card.city(), card.rayon(), card.categories().stream().map(LandingCategory::name).toList(),
+                    List.of(card.minEntryMembership()),
+                    searchText(card.name(), card.location(), card.city(), card.rayon(), detail.description())));
         }
-        return new Localized(List.copyOf(entries), Map.copyOf(details), filters(entries, categoryCounts));
+        // All districts of the capital, also those without a gym yet.
+        boolean hasBaki = entries.stream().anyMatch(entry -> AzerbaijanLocations.BAKI.equals(entry.city()));
+        return new Localized(listing(entries, hasBaki
+                ? Map.of(AzerbaijanLocations.BAKI, AzerbaijanLocations.BAKI_RAYONS)
+                : Map.of()), Map.copyOf(details));
+    }
+
+    private static Listing<LandingStoreCard> storeList(List<Store> stores, Map<Long, String> planNames, Media media) {
+        List<Entry<LandingStoreCard>> entries = stores.stream().map(store -> {
+            LandingStoreCard card = storeCard(store, media);
+            String id = card.storeId().toString();
+            return new Entry<>(id, card, place(id, card.coverImageUrl(), card.latitude(), card.longitude()),
+                    card.city(), card.rayon(), Stream.ofNullable(card.category()).toList(),
+                    card.packageDiscounts().stream()
+                            .map(discount -> planNames.get(discount.packageId()))
+                            .filter(Objects::nonNull)
+                            .map(LandingMembershipSupport::membershipFromName)
+                            .toList(),
+                    searchText(card.name(), card.addressText(), card.city(), card.rayon()));
+        }).toList();
+        return listing(entries, entries.stream()
+                .filter(entry -> entry.city() != null && entry.rayon() != null)
+                .collect(Collectors.groupingBy(Entry::city, Collectors.mapping(Entry::rayon,
+                        Collectors.collectingAndThen(Collectors.toSet(), LandingCatalogLoader::byAlphabet)))));
+    }
+
+    private static LandingPlace place(String id, String coverImageUrl, Double latitude, Double longitude) {
+        return latitude == null || longitude == null ? null : new LandingPlace(id, coverImageUrl, latitude, longitude);
+    }
+
+    private static String searchText(String... parts) {
+        return Stream.of(parts).filter(Objects::nonNull).map(LandingText::fold).collect(Collectors.joining("\n"));
     }
 
     private LandingGymDetail detail(Gym gym, List<String> photos, List<String> tiers,
@@ -159,6 +194,7 @@ class LandingCatalogLoader {
         List<String> pictures = photos.stream().map(media::url).filter(Objects::nonNull).distinct().toList();
         List<String> gallery = Stream.concat(Stream.ofNullable(cover), pictures.stream())
                 .distinct().limit(MAX_GALLERY_IMAGES).toList();
+        List<String> realPhotos = pictures.stream().filter(url -> !url.equals(cover)).limit(MAX_CARD_PHOTOS).toList();
 
         String description = firstNonBlank(
                 translations.get("GYM", gym.getId(), "description", language), gym.getDescription());
@@ -182,15 +218,18 @@ class LandingCatalogLoader {
                 gym.getId().toString(),
                 clean(gym.getName(), 120),
                 cover,
-                pictures.stream().filter(url -> !url.equals(cover)).findFirst().orElse(null),
+                realPhotos.isEmpty() ? null : realPhotos.getFirst(),
+                realPhotos,
+                clean(textAndNote[0], MAX_SUMMARY_CHARS),
                 clean(AzerbaijanLocations.repairMojibake(address.getAddressText()), 200),
                 clean(AzerbaijanLocations.canonical(address.getCity()), 80),
                 clean(AzerbaijanLocations.canonicalRayon(address.getRayon()), 80),
                 within(address.getLatitude(), 90),
                 within(address.getLongitude(), 180),
                 categories(gym, language, translations, media),
-                tiers.getFirst());
-        return new LandingGymDetail(card, gallery, workHours(gym, language), tiers, textAndNote[0],
+                tiers.getFirst(),
+                tiers);
+        return new LandingGymDetail(card, gallery, workHours(gym, language), textAndNote[0],
                 List.copyOf(amenities), clean(firstNonBlank(note, textAndNote[1]), 500));
     }
 
@@ -250,7 +289,9 @@ class LandingCatalogLoader {
         return byDay.values().stream().flatMap(day -> day.stream().sorted()).toList();
     }
 
-    private static LandingGymFilters filters(List<GymEntry> gyms, Map<String, Integer> categoryCounts) {
+    private static <T> Listing<T> listing(List<Entry<T>> entries, Map<String, List<String>> rayonsByCity) {
+        Map<String, Integer> categoryCounts = new HashMap<>();
+        entries.forEach(entry -> entry.categories().forEach(name -> categoryCounts.merge(name, 1, Integer::sum)));
         List<String> categories = categoryCounts.entrySet().stream()
                 .sorted(Comparator
                         .comparing((Map.Entry<String, Integer> entry) -> OTHER_CATEGORY.contains(fold(entry.getKey())))
@@ -258,12 +299,13 @@ class LandingCatalogLoader {
                         .thenComparing(Map.Entry::getKey, String.CASE_INSENSITIVE_ORDER))
                 .map(Map.Entry::getKey)
                 .toList();
-        List<String> cities = gyms.stream().map(gym -> gym.card().city()).filter(Objects::nonNull).distinct()
-                .sorted(Collator.getInstance(Locale.forLanguageTag("az-AZ"))).toList();
-        Map<String, List<String>> rayons = cities.contains(AzerbaijanLocations.BAKI)
-                ? Map.of(AzerbaijanLocations.BAKI, AzerbaijanLocations.BAKI_RAYONS)
-                : Map.of();
-        return new LandingGymFilters(cities, rayons, categories, TIERS);
+        List<String> cities = byAlphabet(entries.stream().map(Entry::city).filter(Objects::nonNull)
+                .collect(Collectors.toSet()));
+        return new Listing<>(List.copyOf(entries), new LandingFilters(cities, rayonsByCity, categories, TIERS));
+    }
+
+    private static List<String> byAlphabet(Collection<String> names) {
+        return names.stream().sorted(Collator.getInstance(Locale.forLanguageTag("az-AZ"))).toList();
     }
 
     /** Lowest first, so the first one is what a visitor needs to enter. */
@@ -335,7 +377,7 @@ class LandingCatalogLoader {
                 : hours.getFromTime().format(STORE_TIME) + " - " + hours.getToTime().format(STORE_TIME);
     }
 
-    private LandingStats stats(Map<Long, List<String>> tiers, List<SubscriptionPackageInfo> plans) {
+    private LandingStats stats(Map<Long, List<String>> tiers, int storeCount, List<SubscriptionPackageInfo> plans) {
         List<SubscriptionPackageInfo> active = plans.stream().filter(SubscriptionPackageInfo::getIsActive).toList();
         int monthlyVisits = active.stream()
                 .filter(plan -> "bronze".equals(LandingMembershipSupport.membershipFromName(plan.getName())))
@@ -346,6 +388,7 @@ class LandingCatalogLoader {
         return new LandingStats(
                 // The whole partner network on purpose, gyms that are switched off included.
                 gymRepository.count(),
+                storeCount,
                 trainerRepository.count(),
                 tiers.values().stream().filter(list -> list.contains("platinum")).count(),
                 active.size(),

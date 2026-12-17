@@ -1,10 +1,11 @@
 package az.fitnest.catalog.landing;
 
+import az.fitnest.catalog.landing.dto.LandingFilters;
 import az.fitnest.catalog.landing.dto.LandingGymCard;
 import az.fitnest.catalog.landing.dto.LandingGymDetail;
-import az.fitnest.catalog.landing.dto.LandingGymFilters;
 import az.fitnest.catalog.landing.dto.LandingLogos;
 import az.fitnest.catalog.landing.dto.LandingPage;
+import az.fitnest.catalog.landing.dto.LandingPlaces;
 import az.fitnest.catalog.landing.dto.LandingStats;
 import az.fitnest.catalog.landing.dto.LandingStoreCard;
 import az.fitnest.catalog.service.FileStorageService;
@@ -46,18 +47,24 @@ class LandingController {
     }
 
     @GetMapping("/gyms")
-    @Operation(summary = "Gyms, newest first", description = "pageSize up to 500, so one call can return them all.")
+    @Operation(summary = "Gyms, newest first", description = "pageSize up to 500. A page past the end gives the last one.")
     ResponseEntity<LandingPage<LandingGymCard>> gyms(
-            LandingGymQuery query,
+            LandingQuery query,
             @RequestParam(defaultValue = "az") String lang,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "12") int pageSize) {
         return cached(catalog.gyms(LandingLanguage.from(lang), query, page, pageSize));
     }
 
+    @GetMapping("/gyms/places")
+    @Operation(summary = "Map pins of all gyms that match the same filters")
+    ResponseEntity<LandingPlaces> gymPlaces(LandingQuery query, @RequestParam(defaultValue = "az") String lang) {
+        return cached(catalog.gymPlaces(LandingLanguage.from(lang), query));
+    }
+
     @GetMapping("/gyms/filters")
     @Operation(summary = "Cities, districts, categories and memberships to filter by")
-    ResponseEntity<LandingGymFilters> gymFilters(@RequestParam(defaultValue = "az") String lang) {
+    ResponseEntity<LandingFilters> gymFilters(@RequestParam(defaultValue = "az") String lang) {
         return cached(catalog.gymFilters(LandingLanguage.from(lang)));
     }
 
@@ -76,9 +83,28 @@ class LandingController {
     @GetMapping("/stores")
     @Operation(summary = "Stores with a discount, newest first")
     ResponseEntity<LandingPage<LandingStoreCard>> stores(
+            LandingQuery query,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "12") int pageSize) {
-        return cached(catalog.stores(page, pageSize));
+        return cached(catalog.stores(query, page, pageSize));
+    }
+
+    @GetMapping("/stores/places")
+    @Operation(summary = "Map pins of all stores that match the same filters")
+    ResponseEntity<LandingPlaces> storePlaces(LandingQuery query) {
+        return cached(catalog.storePlaces(query));
+    }
+
+    @GetMapping("/stores/filters")
+    @Operation(summary = "Cities, districts, categories and memberships to filter by")
+    ResponseEntity<LandingFilters> storeFilters() {
+        return cached(catalog.storeFilters());
+    }
+
+    @GetMapping("/stores/{storeId:[1-9][0-9]{0,17}}")
+    @Operation(summary = "One store", description = "404 for a store that is switched off or does not exist.")
+    ResponseEntity<LandingStoreCard> store(@PathVariable long storeId) {
+        return cached(catalog.store(storeId));
     }
 
     @GetMapping("/media/{fileId:[1-9][0-9]{0,18}}")

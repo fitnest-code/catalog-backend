@@ -8,7 +8,6 @@ public record LandingGymDetail(
         @JsonUnwrapped LandingGymCard card,
         List<String> galleryImageUrls,
         List<String> workHours,
-        List<String> accessMemberships,
         String description,
         List<String> amenities,
         String note
