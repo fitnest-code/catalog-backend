@@ -37,6 +37,7 @@ public final class AzerbaijanLocations {
             "Hacıqabul",
             "Xaçmaz",
             "Xankəndi",
+            "Xırdalan",
             "Xızı",
             "Xocalı",
             "Xocavənd",
@@ -49,6 +50,7 @@ public final class AzerbaijanLocations {
             "Lerik",
             "Lənkəran",
             "Masallı",
+            "Masazır",
             "Mingəçevir",
             "Naftalan",
             "Naxçıvan",
@@ -112,6 +114,8 @@ public final class AzerbaijanLocations {
             Map.entry("sumgait", "Sumqayıt"),
             Map.entry("sumqayit", "Sumqayıt"),
             Map.entry("sumqayıt", "Sumqayıt"),
+            Map.entry("khirdalan", "Xırdalan"),
+            Map.entry("masazyr", "Masazır"),
             Map.entry("mingachevir", "Mingəçevir"),
             Map.entry("nakhchivan", "Naxçıvan"),
             Map.entry("nakhichevan", "Naxçıvan"),
@@ -224,7 +228,7 @@ public final class AzerbaijanLocations {
         }
         String repaired = repairMojibake(raw).trim();
         String cleaned = repaired
-                .replaceAll("(?iu)\\s*(rayonu|rayon|district|районе?|р\\.?|r\\.?)\\s*$", "")
+                .replaceAll("(?iu)(\\s*(rayonu|rayon|district|районе?)|\\s+[рr]\\.?)\\s*$", "")
                 .trim();
         String alias = RAYON_ALIASES.get(normalize(cleaned));
         if (alias != null) {
