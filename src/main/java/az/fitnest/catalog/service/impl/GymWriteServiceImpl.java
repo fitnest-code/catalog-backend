@@ -159,9 +159,7 @@ public class GymWriteServiceImpl implements GymWriteService {
         address.setLongitude(request.address().longitude());
         address.setAltitude(request.address().altitude());
         if (geocoding != null) {
-            address.setAddressText(geocoding.addressText());
-            address.setCity(geocoding.city());
-            address.setRayon(geocoding.rayon());
+            applyResolvedAddress(address, null, null, null, geocoding);
         }
         gym.setAddress(address);
 
@@ -233,9 +231,7 @@ public class GymWriteServiceImpl implements GymWriteService {
         address.setLongitude(request.address().longitude());
         address.setAltitude(request.address().altitude());
         if (geocoding != null) {
-            address.setAddressText(geocoding.addressText());
-            address.setCity(geocoding.city());
-            address.setRayon(geocoding.rayon());
+            applyResolvedAddress(address, null, null, null, geocoding);
         }
 
         gym.setPhone(PhoneUtil.normalize(request.phone()));
@@ -1217,9 +1213,7 @@ public class GymWriteServiceImpl implements GymWriteService {
             address.setLongitude(request.longitude());
             address.setAltitude(request.altitude());
             if (geocoding != null) {
-                address.setAddressText(geocoding.addressText());
-                address.setCity(geocoding.city());
-                address.setRayon(geocoding.rayon());
+                applyResolvedAddress(address, null, null, null, geocoding);
             }
             gym.setAddress(address);
 
@@ -1520,11 +1514,7 @@ public class GymWriteServiceImpl implements GymWriteService {
             if (request.city() != null) {
                 gym.getAddress().setCity(normalized[0] != null ? normalized[0] : request.city());
             }
-            if (request.rayon() != null) {
-                gym.getAddress().setRayon(normalized[1]);
-            } else if (request.city() != null && !az.fitnest.catalog.util.AzerbaijanLocations.isBaki(normalized[0])) {
-                gym.getAddress().setRayon(null);
-            }
+            gym.getAddress().setRayon(normalized[1]);
         }
         if (request.address() != null) gym.getAddress().setAddressText(request.address());
         if (request.latitude() != null) gym.getAddress().setLatitude(request.latitude());
@@ -1546,7 +1536,7 @@ public class GymWriteServiceImpl implements GymWriteService {
             if (request.city() != null) {
                 translationService.copyAzForProperNouns("GYM", gym.getId().toString(), "city", gym.getAddress().getCity());
             }
-            if (request.rayon() != null || (request.city() != null && gym.getAddress().getRayon() == null)) {
+            if (request.rayon() != null || request.city() != null) {
                 translationService.copyAzForProperNouns("GYM", gym.getId().toString(), "rayon", gym.getAddress().getRayon());
             }
         }
@@ -2382,11 +2372,7 @@ public class GymWriteServiceImpl implements GymWriteService {
             if (request.city() != null) {
                 gym.getAddress().setCity(normalized[0] != null ? normalized[0] : request.city());
             }
-            if (request.rayon() != null) {
-                gym.getAddress().setRayon(normalized[1]);
-            } else if (request.city() != null && !az.fitnest.catalog.util.AzerbaijanLocations.isBaki(normalized[0])) {
-                gym.getAddress().setRayon(null);
-            }
+            gym.getAddress().setRayon(normalized[1]);
         }
         if (request.address() != null) gym.getAddress().setAddressText(request.address());
         if (request.latitude() != null) gym.getAddress().setLatitude(request.latitude());
@@ -2408,7 +2394,7 @@ public class GymWriteServiceImpl implements GymWriteService {
             if (request.city() != null) {
                 translationService.copyAzForProperNouns("GYM", gym.getId().toString(), "city", gym.getAddress().getCity());
             }
-            if (request.rayon() != null || (request.city() != null && gym.getAddress().getRayon() == null)) {
+            if (request.rayon() != null || request.city() != null) {
                 translationService.copyAzForProperNouns("GYM", gym.getId().toString(), "rayon", gym.getAddress().getRayon());
             }
         }
