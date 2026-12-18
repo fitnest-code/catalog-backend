@@ -18,9 +18,6 @@ public class UserServiceGrpcClient {
     @GrpcClient("user-backend")
     private UserServiceGrpc.UserServiceBlockingStub userServiceStub;
 
-    // user-backend's UserService only implements GetUserById; the batch RPC lives in identity-backend.
-    @GrpcClient("identity-service")
-    private UserServiceGrpc.UserServiceBlockingStub identityUserStub;
 
     @org.springframework.cache.annotation.Cacheable(value = "users", key = "#userId")
     public CachedUser getUserById(Long userId) {
@@ -38,7 +35,7 @@ public class UserServiceGrpcClient {
         if (request.getUserIdsCount() == 0) {
             return Collections.emptyMap();
         }
-        return identityUserStub.getUsersByIds(request).getUsersList().stream()
+        return userServiceStub.getUsersByIds(request).getUsersList().stream()
                 .map(CachedUser::fromProto)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toMap(CachedUser::getUserId, Function.identity(), (left, right) -> left));
