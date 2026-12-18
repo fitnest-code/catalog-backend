@@ -60,6 +60,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -116,7 +117,7 @@ class LandingCatalogLoader {
         Map<Long, Set<Long>> offered = membershipPolicyService.offeredPackageIdsByGym(
                 gyms.stream().map(Gym::getId).toList());
         List<SubscriptionPackageInfo> plans = plans();
-        Map<Long, String> planNames = plans.stream().collect(Collectors.toMap(
+        Map<Long, String> planNames = plans.stream().filter(SubscriptionPackageInfo::getIsActive).collect(Collectors.toMap(
                 SubscriptionPackageInfo::getPackageId, SubscriptionPackageInfo::getName, (first, second) -> first));
         Map<Long, List<String>> tiers = new HashMap<>();
         for (Gym gym : gyms) {
@@ -134,7 +135,9 @@ class LandingCatalogLoader {
                 .map(logo -> new LandingLogo(String.valueOf(logo.getGymId()), logo.getName(), media.url(logo.getUrl())))
                 .filter(logo -> logo.logoUrl() != null)
                 .toList();
-        return new LandingCatalog(Collections.unmodifiableMap(byLanguage), storeList, logos,
+        Map<Long, LandingStoreCard> storesById = storeList.entries().stream().map(Entry::card)
+                .collect(Collectors.toUnmodifiableMap(LandingStoreCard::storeId, Function.identity()));
+        return new LandingCatalog(Collections.unmodifiableMap(byLanguage), storeList, storesById, logos,
                 stats(tiers, stores.size(), plans), Set.copyOf(media.ids));
     }
 

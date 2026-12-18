@@ -13,6 +13,8 @@ import org.springframework.cache.concurrent.ConcurrentMapCacheManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionSynchronizationUtils;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -20,11 +22,13 @@ import static org.mockito.Mockito.when;
 class CatalogCacheListenerTest {
 
     private final ConcurrentMapCacheManager caches = new ConcurrentMapCacheManager();
+    private final AtomicReference<String> value = new AtomicReference<>("old");
     private final LandingCache landingCache = new LandingCache();
     private final CatalogCacheListener listener = new CatalogCacheListener(null, caches, landingCache);
 
     @BeforeEach
     void fillCachesAndOpenTransaction() {
+        landingCache.register("catalog", value::get);
         CatalogCacheListener.GYM_CACHES.forEach(name -> caches.getCache(name).put("key", "old"));
         CatalogCacheListener.STORE_CACHES.forEach(name -> caches.getCache(name).put("key", "old"));
         TransactionSynchronizationManager.initSynchronization();
@@ -69,15 +73,19 @@ class CatalogCacheListenerTest {
 
     @Test
     void theWebsiteGetsFreshDataAfterAGymOrStoreChange() {
-        assertEquals("old", landingCache.get("catalog", () -> "old"));
+        landingCache.refreshStale();
+        value.set("new");
         save(new GymEntranceHistory());
         TransactionSynchronizationUtils.triggerAfterCommit();
-        assertEquals("old", landingCache.get("catalog", () -> "new"));
+        landingCache.refreshStale();
+        assertEquals("old", landingCache.get("catalog"));
 
         save(new StoreDiscount(1L, 5));
-        assertEquals("old", landingCache.get("catalog", () -> "new"), "not before the commit");
+        landingCache.refreshStale();
+        assertEquals("old", landingCache.get("catalog"), "not before the commit");
         TransactionSynchronizationUtils.triggerAfterCommit();
-        assertEquals("new", landingCache.get("catalog", () -> "new"));
+        landingCache.refreshStale();
+        assertEquals("new", landingCache.get("catalog"));
     }
 
     private void save(Object entity) {
@@ -87,7 +95,7 @@ class CatalogCacheListenerTest {
     }
 
     private void assertCached(boolean gyms, boolean stores) {
-        assertEquals(gyms, caches.getCache("landing-gyms-v2").get("key") != null, "gym caches");
-        assertEquals(stores, caches.getCache("landing-store-filters").get("key") != null, "store caches");
+        assertEquals(gyms, caches.getCache("gym-listings").get("key") != null, "gym caches");
+        assertEquals(stores, caches.getCache("admin-stores").get("key") != null, "store caches");
     }
 }

@@ -50,14 +50,11 @@ public class CatalogCacheListener implements PostInsertEventListener, PostUpdate
 
     static final List<String> GYM_CACHES = List.of(
             "main-page-gyms", "gym-listings", "gym-detail", "gym-images", "home-eligible-gym-count",
-            "gym-count-by-category", "gym-count-by-subscription",
-            "landing-gyms", "landing-gyms-v2", "landing-home-gyms", "landing-gym-detail", "landing-gym-detail-v2",
-            "landing-gym-filters", "landing-gym-logos", "landing-stats", "landing-media-public");
+            "gym-count-by-category", "gym-count-by-subscription");
 
     static final List<String> STORE_CACHES = List.of(
             "admin-stores", "admin-store-details", "stores-details-base",
-            "landing-stores", "landing-home-stores", "landing-store-detail", "landing-store-filters",
-            "landing-media-public", "stores-locations");
+            "stores-locations");
 
     private static final Set<Class<?>> STORE_ENTITIES = Set.of(Store.class, StoreDiscount.class, StoreImage.class);
 

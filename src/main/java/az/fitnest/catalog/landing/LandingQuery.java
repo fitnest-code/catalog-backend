@@ -32,8 +32,7 @@ public record LandingQuery(
         }
         String wantedCategory = folded(category);
         if (!wantedCategory.isEmpty()) {
-            matches = matches.and(entry -> entry.categories().stream()
-                    .anyMatch(name -> LandingText.fold(name).equals(wantedCategory)));
+            matches = matches.and(entry -> entry.foldedCategories().contains(wantedCategory));
         }
         String tier = LandingMembershipSupport.normalizeTier(membership);
         if (tier != null) {

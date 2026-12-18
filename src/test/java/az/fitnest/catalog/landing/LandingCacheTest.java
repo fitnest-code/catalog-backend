@@ -1,11 +1,10 @@
 package az.fitnest.catalog.landing;
 
+import az.fitnest.catalog.exception.ServiceUnavailableException;
 import org.junit.jupiter.api.Test;
 
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -15,59 +14,66 @@ class LandingCacheTest {
     private final LandingCache cache = new LandingCache();
 
     @Test
-    void loadsOnceUntilSomethingChanges() {
+    void answersWith503UntilTheFirstBuildAndNeverLoadsOnARequest() {
         AtomicInteger loads = new AtomicInteger();
-        assertEquals(1, cache.get("a", loads::incrementAndGet));
-        assertEquals(1, cache.get("a", loads::incrementAndGet));
+        cache.register("a", loads::incrementAndGet);
+        assertThrows(ServiceUnavailableException.class, () -> cache.get("a"));
+        assertEquals(0, loads.get());
+        cache.refreshStale();
+        assertEquals(1, cache.<Integer>get("a"));
+    }
+
+    @Test
+    void aFailedFirstBuildStaysUnavailableAndIsTriedAgain() {
+        AtomicReference<RuntimeException> failure = new AtomicReference<>(new IllegalStateException("database down"));
+        cache.register("a", () -> {
+            if (failure.get() != null) throw failure.get();
+            return "ok";
+        });
+        cache.refreshStale();
+        assertThrows(ServiceUnavailableException.class, () -> cache.get("a"));
+        failure.set(null);
+        cache.refreshStale();
+        assertEquals("ok", cache.get("a"));
+    }
+
+    @Test
+    void rebuildsOnlyAfterAChangeAndServesTheOldAnswerUntilThen() {
+        AtomicInteger loads = new AtomicInteger();
+        cache.register("a", loads::incrementAndGet);
+        cache.refreshStale();
+        cache.refreshStale();
+        assertEquals(1, cache.<Integer>get("a"));
         cache.clear();
-        assertEquals(2, cache.get("a", loads::incrementAndGet));
+        assertEquals(1, cache.<Integer>get("a"), "old answer until the background rebuild");
+        cache.refreshStale();
+        assertEquals(2, cache.<Integer>get("a"));
     }
 
     @Test
     void aSaveDuringTheLoadIsNotMissed() {
-        cache.get("a", () -> {
-            cache.clear();
-            return "read before the save";
+        AtomicInteger loads = new AtomicInteger();
+        cache.register("a", () -> {
+            if (loads.incrementAndGet() == 1) cache.clear();
+            return loads.get();
         });
-        assertEquals("new", cache.get("a", () -> "new"));
+        cache.refreshStale();
+        cache.refreshStale();
+        assertEquals(2, cache.<Integer>get("a"));
     }
 
     @Test
-    void aFailedRefreshKeepsTheOldAnswer() {
-        cache.get("a", () -> "old");
+    void aFailedRebuildKeepsTheOldAnswer() {
+        AtomicInteger loads = new AtomicInteger();
+        cache.register("a", () -> {
+            if (loads.incrementAndGet() > 1) throw new IllegalStateException("database down");
+            return "old";
+        });
+        cache.refreshStale();
         cache.clear();
-        assertEquals("old", cache.get("a", () -> {
-            throw new IllegalStateException("database down");
-        }));
-        assertEquals("old", cache.get("a", () -> "not asked again at once"));
-    }
-
-    @Test
-    void aFirstLoadThatFailsIsTriedAgain() {
-        assertThrows(IllegalStateException.class, () -> cache.get("a", () -> {
-            throw new IllegalStateException("database down");
-        }));
-        assertEquals("ok", cache.get("a", () -> "ok"));
-    }
-
-    @Test
-    void othersGetTheOldAnswerWhileOneVisitorRebuildsIt() throws Exception {
-        cache.get("a", () -> "old");
-        cache.clear();
-        CountDownLatch loading = new CountDownLatch(1);
-        CountDownLatch finish = new CountDownLatch(1);
-        CompletableFuture<String> rebuilding = CompletableFuture.supplyAsync(() -> cache.get("a", () -> {
-            loading.countDown();
-            try {
-                finish.await(5, TimeUnit.SECONDS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-            return "new";
-        }));
-        loading.await(5, TimeUnit.SECONDS);
-        assertEquals("old", cache.get("a", () -> "second load"));
-        finish.countDown();
-        assertEquals("new", rebuilding.get(5, TimeUnit.SECONDS));
+        cache.refreshStale();
+        assertEquals("old", cache.get("a"));
+        cache.refreshStale();
+        assertEquals(2, loads.get(), "not retried at once");
     }
 }

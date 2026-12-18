@@ -35,13 +35,15 @@ class LandingCatalogServiceTest {
             null, "Bakı", "Xətai", List.of("Qida"), List.of("silver", "gold"), "protein evi");
 
     private final LandingCatalogLoader loader = mock(LandingCatalogLoader.class);
-    private final LandingCatalogService service = new LandingCatalogService(new LandingCache(), loader);
+    private final LandingCache cache = new LandingCache();
+    private final LandingCatalogService service = new LandingCatalogService(cache, loader);
 
     LandingCatalogServiceTest() {
         Localized az = new Localized(new Listing<>(List.of(GYM_1, GYM_2, GYM_3), null),
                 Map.of(1L, new LandingGymDetail(GYM_1.card(), List.of(), List.of(), null, List.of(), null)));
         when(loader.load()).thenReturn(
-                new LandingCatalog(Map.of(LandingLanguage.AZ, az), new Listing<>(List.of(STORE), null), List.of(), null, Set.of("77")));
+                new LandingCatalog(Map.of(LandingLanguage.AZ, az), new Listing<>(List.of(STORE), null), Map.of(9L, STORE.card()), List.of(), null, Set.of("77")));
+        cache.refreshStale();
     }
 
     @Test
@@ -51,6 +53,7 @@ class LandingCatalogServiceTest {
         assertEquals("1,2", ids(null, "Bakı", null, null, null));
         assertEquals("2", ids(null, "Baku", "Yasamal", null, null));
         assertEquals("1,3", ids(null, null, null, "yoga", null));
+        assertEquals("2", ids(null, null, null, " ÜZGÜÇÜLÜK ", null));
         assertEquals("2,3", ids(null, null, null, null, "Gold"));
         assertEquals("", ids("iron", "Sumqayıt", null, null, null));
         assertEquals("1,2,3", ids(" ", "", null, " ", "no-such-tier"));

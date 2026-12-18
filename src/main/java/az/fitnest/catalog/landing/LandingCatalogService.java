@@ -11,20 +11,22 @@ import az.fitnest.catalog.landing.dto.LandingPage;
 import az.fitnest.catalog.landing.dto.LandingPlaces;
 import az.fitnest.catalog.landing.dto.LandingStats;
 import az.fitnest.catalog.landing.dto.LandingStoreCard;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.Objects;
 
 /** Answers every website request from memory; nothing here reaches the database. */
 @Service
-@RequiredArgsConstructor
 class LandingCatalogService {
 
     private static final int MAX_PAGE_SIZE = 500;
 
     private final LandingCache cache;
-    private final LandingCatalogLoader loader;
+
+    LandingCatalogService(LandingCache cache, LandingCatalogLoader loader) {
+        this.cache = cache;
+        cache.register("catalog", loader::load);
+    }
 
     LandingPage<LandingGymCard> gyms(LandingLanguage language, LandingQuery query, int page, int pageSize) {
         return page(gymList(language), query, page, pageSize);
@@ -64,12 +66,11 @@ class LandingCatalogService {
     }
 
     LandingStoreCard store(long storeId) {
-        String id = Long.toString(storeId);
-        return catalog().stores().entries().stream()
-                .filter(entry -> entry.id().equals(id))
-                .findFirst()
-                .map(Entry::card)
-                .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "error.store_not_found"));
+        LandingStoreCard card = catalog().storesById().get(storeId);
+        if (card == null) {
+            throw new ResourceNotFoundException("STORE_NOT_FOUND", "error.store_not_found");
+        }
+        return card;
     }
 
     LandingStats stats() {
@@ -81,7 +82,7 @@ class LandingCatalogService {
     }
 
     private LandingCatalog catalog() {
-        return cache.get("catalog", loader::load);
+        return cache.get("catalog");
     }
 
     private Listing<LandingGymCard> gymList(LandingLanguage language) {

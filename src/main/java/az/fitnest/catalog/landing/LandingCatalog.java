@@ -16,6 +16,7 @@ import java.util.Set;
 record LandingCatalog(
         Map<LandingLanguage, Localized> byLanguage,
         Listing<LandingStoreCard> stores,
+        Map<Long, LandingStoreCard> storesById,
         List<LandingLogo> logos,
         LandingStats stats,
         Set<String> mediaIds
@@ -30,9 +31,16 @@ record LandingCatalog(
 
     /**
      * A card with everything the filters and the map need. {@code memberships} are the ones it is found by,
-     * {@code searchText} is already folded, see {@link LandingText#fold}; {@code place} is null without coordinates.
+     * {@code searchText} and {@code foldedCategories} are already folded, see {@link LandingText#fold}; {@code place}
+     * is null without coordinates.
      */
     record Entry<T>(String id, T card, LandingPlace place, String city, String rayon, List<String> categories,
-                    List<String> memberships, String searchText) {
+                    List<String> foldedCategories, List<String> memberships, String searchText) {
+
+        Entry(String id, T card, LandingPlace place, String city, String rayon, List<String> categories,
+              List<String> memberships, String searchText) {
+            this(id, card, place, city, rayon, categories, categories.stream().map(LandingText::fold).toList(),
+                    memberships, searchText);
+        }
     }
 }
