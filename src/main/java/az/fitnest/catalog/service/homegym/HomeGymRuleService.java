@@ -758,22 +758,6 @@ public class HomeGymRuleService {
     }
 
     private int packageRank(String packageName) {
-        if (packageName == null) {
-            return 0;
-        }
-        String lower = packageName.toLowerCase(Locale.ROOT);
-        if (lower.contains("platinum")) {
-            return 4;
-        }
-        if (lower.contains("gold")) {
-            return 3;
-        }
-        if (lower.contains("silver")) {
-            return 2;
-        }
-        if (lower.contains("bronze")) {
-            return 1;
-        }
-        return 0;
+        return az.fitnest.catalog.util.MembershipTier.rankOf(packageName);
     }
 }

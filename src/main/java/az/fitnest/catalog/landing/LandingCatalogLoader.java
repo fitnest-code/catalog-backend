@@ -84,7 +84,7 @@ class LandingCatalogLoader {
     private static final int MAX_LOGOS = 500;
     private static final int MAX_DESCRIPTION_CHARS = 2000;
     private static final int NEW_STORE_DAYS = 30;
-    private static final List<String> TIERS = List.of("bronze", "silver", "gold", "platinum");
+    private static final List<String> TIERS = LandingMembershipSupport.tiersFrom(LandingMembershipSupport.BRONZE);
     private static final Set<String> OTHER_CATEGORY = Set.of("diger", "other", "другое");
     private static final DateTimeFormatter STORE_TIME = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -384,7 +384,7 @@ class LandingCatalogLoader {
     private LandingStats stats(Map<Long, List<String>> tiers, int storeCount, List<SubscriptionPackageInfo> plans) {
         List<SubscriptionPackageInfo> active = plans.stream().filter(SubscriptionPackageInfo::getIsActive).toList();
         int monthlyVisits = active.stream()
-                .filter(plan -> "bronze".equals(LandingMembershipSupport.membershipFromName(plan.getName())))
+                .filter(plan -> LandingMembershipSupport.BRONZE.equals(LandingMembershipSupport.membershipFromName(plan.getName())))
                 .flatMap(plan -> plan.getOptionsList().stream())
                 .filter(option -> option.getDurationMonths() == 1)
                 .mapToInt(SubscriptionPackageOption::getEntryLimit)

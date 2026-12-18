@@ -38,14 +38,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class GymEntranceServiceImpl implements GymEntranceService {
 
-    private static final java.util.concurrent.ConcurrentHashMap<Long, String> PACKAGE_NAME_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
-    static {
-        PACKAGE_NAME_CACHE.put(1L, "Bronze");
-        PACKAGE_NAME_CACHE.put(2L, "Silver");
-        PACKAGE_NAME_CACHE.put(3L, "Gold");
-        PACKAGE_NAME_CACHE.put(4L, "Platinum");
-    }
-
     private final GymRepository gymRepository;
     private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
     private final GymAdminRepository gymAdminRepository;
@@ -118,23 +110,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     }
 
     private int getPackageRank(String packageName) {
-        if (packageName == null) {
-            return 0;
-        }
-        String lower = packageName.toLowerCase();
-        if (lower.contains("platinum")) {
-            return 4;
-        }
-        if (lower.contains("gold")) {
-            return 3;
-        }
-        if (lower.contains("silver")) {
-            return 2;
-        }
-        if (lower.contains("bronze")) {
-            return 1;
-        }
-        return 0;
+        return az.fitnest.catalog.util.MembershipTier.rankOf(packageName);
     }
 
     private boolean isWithinWorkingHours(Gym gym, String gender) {

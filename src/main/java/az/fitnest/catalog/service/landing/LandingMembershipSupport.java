@@ -1,5 +1,6 @@
 package az.fitnest.catalog.service.landing;
 
+import az.fitnest.catalog.util.MembershipTier;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -13,7 +14,7 @@ import java.util.Objects;
 public final class LandingMembershipSupport {
 
     public static final String BRONZE = "bronze";
-    private static final List<String> TIERS = List.of(BRONZE, "silver", "gold", "platinum");
+    private static final List<String> TIERS = java.util.Arrays.stream(MembershipTier.values()).map(MembershipTier::code).toList();
 
     private LandingMembershipSupport() {
     }
@@ -23,29 +24,15 @@ public final class LandingMembershipSupport {
         if (name == null) {
             return BRONZE;
         }
-        String lower = name.toLowerCase(Locale.ROOT);
-        if (lower.contains("platinum") || lower.contains("platin")) {
-            return "platinum";
-        }
-        if (lower.contains("gold") || lower.contains("qızıl") || lower.contains("qizil")) {
-            return "gold";
-        }
-        if (lower.contains("silver") || lower.contains("gümüş") || lower.contains("gumus")) {
-            return "silver";
-        }
-        return BRONZE;
+        return MembershipTier.fromName(name).map(MembershipTier::code).orElse(BRONZE);
     }
 
     public static int membershipRank(String membership) {
         if (membership == null) {
             return 1;
         }
-        return switch (membership) {
-            case "platinum" -> 4;
-            case "gold" -> 3;
-            case "silver" -> 2;
-            default -> 1;
-        };
+        return java.util.Arrays.stream(MembershipTier.values())
+                .filter(t -> t.code().equals(membership)).mapToInt(MembershipTier::rank).findFirst().orElse(1);
     }
 
     /** Lowest tier among the given tiers; bronze when the input is null or empty. */
@@ -87,9 +74,6 @@ public final class LandingMembershipSupport {
             return null;
         }
         String lower = value.trim().toLowerCase(Locale.ROOT);
-        return switch (lower) {
-            case "bronze", "silver", "gold", "platinum" -> lower;
-            default -> null;
-        };
+        return TIERS.contains(lower) ? lower : null;
     }
 }

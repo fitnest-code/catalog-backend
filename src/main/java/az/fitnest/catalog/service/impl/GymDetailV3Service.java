@@ -178,7 +178,7 @@ public class GymDetailV3Service {
                 .filter(sub -> packageInfo.containsKey(sub.getPackageId()))
                 .filter(sub -> {
                     PackageNameInfo info = packageInfo.get(sub.getPackageId());
-                    return info.getName() != null && info.getName().toLowerCase().contains("gold");
+                    return az.fitnest.catalog.util.MembershipTier.fromName(info.getName()).filter(t -> t == az.fitnest.catalog.util.MembershipTier.GOLD).isPresent();
                 })
                 .findFirst()
                 .or(() -> subscriptions.stream()

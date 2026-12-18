@@ -223,13 +223,7 @@ public class StoreServiceImpl implements StoreService {
                 }
             } catch (Exception ignored) {}
 
-            switch (id.intValue()) {
-                case 1: return "Bronze";
-                case 2: return "Silver";
-                case 3: return "Gold";
-                case 4: return "Platinum";
-                default: return "Paket " + id;
-            }
+            return "Paket " + id;
         });
     }
 
