@@ -88,6 +88,16 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         return gym.getName();
     }
 
+    /** One batched lookup for a list of history rows; users that cannot be resolved are simply absent. */
+    private Map<Long, az.fitnest.catalog.client.CachedUser> usersOf(List<GymEntranceHistory> rows) {
+        try {
+            return userServiceGrpcClient.getUsersByIds(
+                    rows.stream().map(GymEntranceHistory::getUserId).filter(java.util.Objects::nonNull).distinct().toList());
+        } catch (Exception e) {
+            return Map.of();
+        }
+    }
+
     private Double calculateDistanceMeters(Double lat1, Double lng1, Double lat2, Double lng2) {
         return GeoDistance.distanceMeters(lat1, lng1, lat2, lng2);
     }
@@ -541,20 +551,19 @@ public class GymEntranceServiceImpl implements GymEntranceService {
             throw new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found");
         }
         List<GymEntranceHistory> historyList = gymEntranceHistoryRepository.findByGymIdOrderByScanDateDesc(gymId);
+        Map<Long, az.fitnest.catalog.client.CachedUser> users = usersOf(historyList);
         return historyList.stream().map(h -> {
             String firstName = "";
             String lastName = "";
             String phone = "";
             String profilePhotoUrl = "";
-            try {
-                az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(h.getUserId());
-                if (user != null) {
-                    firstName = user.getFirstName();
-                    lastName = user.getLastName();
-                    phone = user.getMobile();
-                    profilePhotoUrl = user.getProfileImageUrl();
-                }
-            } catch (Exception e) {
+            az.fitnest.catalog.client.CachedUser user = users.get(h.getUserId());
+            if (user != null) {
+                firstName = user.getFirstName();
+                lastName = user.getLastName();
+                phone = user.getMobile();
+                profilePhotoUrl = user.getProfileImageUrl();
+            } else {
                 firstName = "User";
                 lastName = String.valueOf(h.getUserId());
             }
@@ -820,20 +829,19 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .map(GymEntranceHistory::getCategoryId).filter(java.util.Objects::nonNull).distinct().toList())
                 .stream().collect(Collectors.toMap(c -> c.getCategoryId(), c -> c.getName(), (a, b) -> a));
 
+        Map<Long, az.fitnest.catalog.client.CachedUser> users = usersOf(pageItems);
         List<GymEntranceHistoryAdminResponse> paginatedDtos = pageItems.stream().map(h -> {
             String firstName = "";
             String lastName = "";
             String phone = "";
             String profilePhotoUrl = "";
-            try {
-                az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(h.getUserId());
-                if (user != null) {
-                    firstName = user.getFirstName();
-                    lastName = user.getLastName();
-                    phone = user.getMobile();
-                    profilePhotoUrl = user.getProfileImageUrl();
-                }
-            } catch (Exception e) {
+            az.fitnest.catalog.client.CachedUser user = users.get(h.getUserId());
+            if (user != null) {
+                firstName = user.getFirstName();
+                lastName = user.getLastName();
+                phone = user.getMobile();
+                profilePhotoUrl = user.getProfileImageUrl();
+            } else {
                 firstName = "User";
                 lastName = String.valueOf(h.getUserId());
             }

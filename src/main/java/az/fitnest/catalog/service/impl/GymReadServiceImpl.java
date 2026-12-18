@@ -1327,15 +1327,13 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             reservationPage = reservationRepository.findByGymIdAndStatus(gymId, status, pageable);
         }
 
+        Map<Long, CachedUser> users = usersOf(reservationPage.getContent());
         List<ReservationAdminResponse> items = reservationPage.getContent().stream()
                 .map(r -> {
                     String userFullName = "N/A";
-                    try {
-                        CachedUser user = userServiceGrpcClient.getUserById(r.getUserId());
-                        if (user != null) {
-                            userFullName = user.getFirstName() + " " + user.getLastName();
-                        }
-                    } catch (Exception e) {
+                    CachedUser user = users.get(r.getUserId());
+                    if (user != null) {
+                        userFullName = user.getFirstName() + " " + user.getLastName();
                     }
 
                     String dateStr = r.getReservationDate() != null ? r.getReservationDate().getDate().toString() : "N/A";
@@ -1430,15 +1428,13 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             reservationPage = reservationRepository.findByStatus(status, pageable);
         }
 
+        Map<Long, CachedUser> users = usersOf(reservationPage.getContent());
         List<ReservationAdminResponse> items = reservationPage.getContent().stream()
                 .map(r -> {
                     String userFullName = "N/A";
-                    try {
-                        CachedUser user = userServiceGrpcClient.getUserById(r.getUserId());
-                        if (user != null) {
-                            userFullName = user.getFirstName() + " " + user.getLastName();
-                        }
-                    } catch (Exception e) {
+                    CachedUser user = users.get(r.getUserId());
+                    if (user != null) {
+                        userFullName = user.getFirstName() + " " + user.getLastName();
                     }
 
                     String dateStr = r.getReservationDate() != null ? r.getReservationDate().getDate().toString() : "N/A";
@@ -1597,6 +1593,16 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .page(page)
                 .pageSize(pageSize)
                 .build();
+    }
+
+    /** One batched lookup for the users of a page of reservations; users that cannot be resolved are simply absent. */
+    private Map<Long, CachedUser> usersOf(List<Reservation> reservations) {
+        try {
+            return userServiceGrpcClient.getUsersByIds(
+                    reservations.stream().map(Reservation::getUserId).filter(java.util.Objects::nonNull).distinct().toList());
+        } catch (Exception e) {
+            return Map.of();
+        }
     }
 
     private String cleanPackageName(String name) {
