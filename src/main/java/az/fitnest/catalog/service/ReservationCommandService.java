@@ -7,10 +7,15 @@ import az.fitnest.catalog.dto.response.*;
 import az.fitnest.catalog.dto.request.ReservationStatusUpdateRequest;
 import az.fitnest.catalog.model.entity.Reservation;
 
+import az.fitnest.catalog.model.enums.ReservationStatus;
+
 public interface ReservationCommandService {
     Reservation createReservation(Long userId, Long gymId, Long categoryId, Long lessonId, Long trainerId, Long sessionId);
     void cancelReservation(Long sessionId, Long userId, String reasonCode, String additionalNote);
     void updateReservationStatus(Long reservationId, ReservationStatusUpdateRequest request);
+
+    /** Admin status change with an optional reason (cancel/reject reason text). Same rules for every admin entry point. */
+    void updateReservationStatus(Long reservationId, ReservationStatus status, String reason);
     void approveReservation(Long reservationId);
     void rejectReservation(Long reservationId, String reason);
     void saveOrUpdateRules(Long gymId, Long categoryId, Long lessonId, ReservationRuleUpdateRequest request);

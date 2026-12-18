@@ -59,6 +59,7 @@ import java.util.List;
 public class GymAdminController {
 
     private final GymWriteService gymWriteService;
+    private final az.fitnest.catalog.service.ReservationCommandService reservationCommandService;
     private final GymReviewService gymReviewService;
     private final GymTrainerService gymTrainerService;
     private final GymReadService gymReadService;
@@ -746,7 +747,7 @@ public class GymAdminController {
             @PathVariable Long reservationId,
             @RequestParam az.fitnest.catalog.model.enums.ReservationStatus status,
             @RequestParam(required = false) String reason) {
-        gymWriteService.updateReservationStatusAdmin(reservationId, status, reason);
+        reservationCommandService.updateReservationStatus(reservationId, status, reason);
         return ResponseEntity.ok().build();
     }
 

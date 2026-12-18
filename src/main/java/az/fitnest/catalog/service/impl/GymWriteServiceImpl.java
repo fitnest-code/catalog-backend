@@ -120,8 +120,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     private final az.fitnest.catalog.service.TranslationService translationService;
     private final GymTranslationWriter gymTranslationWriter;
     private final Executor imageUploadExecutor;
-    private final NotificationsServiceGrpcClient notificationsServiceClient;
-    private final UserServiceGrpcClient userServiceGrpcClient;
+    private final az.fitnest.catalog.service.CatalogNotifications catalogNotifications;
     private final az.fitnest.catalog.service.GymActivationNotifier gymActivationNotifier;
     private final az.fitnest.catalog.service.homegym.HomeGymPackageEventPublisher homeGymPackageEventPublisher;
 
@@ -1535,39 +1534,6 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Override
     @Transactional
-    public void updateReservationStatusAdmin(Long reservationId, az.fitnest.catalog.model.enums.ReservationStatus status, String reason) {
-        Reservation reservation = reservationRepository.findById(reservationId)
-                .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
-
-        adminGymAccess.requireStaff(reservation.getGym().getId());
-
-        az.fitnest.catalog.model.enums.ReservationStatus oldStatus = reservation.getStatus();
-        reservation.setStatus(status);
-        if (status == az.fitnest.catalog.model.enums.ReservationStatus.CANCELLED || status == az.fitnest.catalog.model.enums.ReservationStatus.REJECTED) {
-            reservation.setCancelReasonText(reason);
-            reservation.setCancelledAt(LocalDateTime.now());
-        } else if (status == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED) {
-            reservation.setApprovedAt(LocalDateTime.now());
-        }
-
-        reservation = reservationRepository.save(reservation);
-
-        if (!Boolean.TRUE.equals(reservation.getAttended()) &&
-            (oldStatus == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED || oldStatus == az.fitnest.catalog.model.enums.ReservationStatus.PENDING) &&
-            (status == az.fitnest.catalog.model.enums.ReservationStatus.CANCELLED || status == az.fitnest.catalog.model.enums.ReservationStatus.REJECTED)) {
-            try {
-                orderServiceGrpcClient.restoreSession(reservation.getUserId());
-            } catch (Exception e) {
-            }
-        }
-
-        if (status == az.fitnest.catalog.model.enums.ReservationStatus.REJECTED || status == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED) {
-            sendStatusUpdateNotificationToUser(reservation, status, reason);
-        }
-    }
-
-    @Override
-    @Transactional
     public void addLessonHourAdmin(Long gymId, az.fitnest.catalog.dto.request.LessonHourRequest request) {
         adminGymAccess.requireStaff(gymId);
         if (request.lessonTypeId() == null) {
@@ -1626,7 +1592,7 @@ public class GymWriteServiceImpl implements GymWriteService {
                     r.setStatus(az.fitnest.catalog.model.enums.ReservationStatus.CANCELLED);
                     r.setCancelledAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Baku")));
                     reservationRepository.save(r);
-                    sendLessonHourCancellationNotification(r, session);
+                    catalogNotifications.lessonHourCancelled(r, session);
                 }
                 session.setStatus(az.fitnest.catalog.model.enums.SessionStatus.CANCELLED);
                 trainerReservationDateRepository.save(session);
@@ -1651,75 +1617,6 @@ public class GymWriteServiceImpl implements GymWriteService {
                 });
             }
         });
-    }
-
-    private void sendLessonHourCancellationNotification(az.fitnest.catalog.model.entity.Reservation r, az.fitnest.catalog.model.entity.TrainerReservationDate session) {
-        if (r == null || r.getUserId() == null) {
-            return;
-        }
-        final Long userId = r.getUserId();
-        final String gymName = r.getGym() != null ? r.getGym().getName() : "";
-        
-        String userLang = "AZ";
-        try {
-            az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(userId);
-            if (user != null && user.getLanguage() != null && !user.getLanguage().isEmpty()) {
-                userLang = user.getLanguage().toUpperCase();
-            }
-        } catch (Exception e) {
-            // Ignored
-        }
-
-        java.time.format.DateTimeFormatter dateFormatter = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
-        java.time.format.DateTimeFormatter timeFormatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
-        
-        String dateStr = session.getDate() != null ? session.getDate().format(dateFormatter) : "";
-        String startTimeStr = session.getStartTime() != null ? session.getStartTime().format(timeFormatter) : "";
-        String endTimeStr = session.getEndTime() != null ? session.getEndTime().format(timeFormatter) : "";
-
-        final String title;
-        final String body;
-
-        switch (userLang) {
-            case "EN":
-                title = "Lesson hour cancelled";
-                body = String.format("The lesson hour at %s on %s between %s-%s has been cancelled, please sign up for another hour", gymName, dateStr, startTimeStr, endTimeStr);
-                break;
-            case "RU":
-                title = "Занятие отменено";
-                body = String.format("Занятие в %s %s с %s по %s отменено, пожалуйста, запишитесь на другое время", gymName, dateStr, startTimeStr, endTimeStr);
-                break;
-            case "AZ":
-            default:
-                title = "Dərs saatı ləğv edildi";
-                body = String.format("%s -da %s tarixində %s-%s arası dərs saatı ləğv edilmişdir,xahiş edirik digər saatlardan biri üçün məşqə yazılasınız", gymName, dateStr, startTimeStr, endTimeStr);
-                break;
-        }
-
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                new org.springframework.transaction.support.TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        java.util.concurrent.CompletableFuture.runAsync(() -> {
-                            try {
-                                notificationsServiceClient.sendPushNotification(userId, title, body);
-                            } catch (Exception e) {
-                                // Ignore
-                            }
-                        });
-                    }
-                }
-            );
-        } else {
-            java.util.concurrent.CompletableFuture.runAsync(() -> {
-                try {
-                    notificationsServiceClient.sendPushNotification(userId, title, body);
-                } catch (Exception e) {
-                    // Ignore
-                }
-            });
-        }
     }
 
     @Override
@@ -1836,107 +1733,6 @@ public class GymWriteServiceImpl implements GymWriteService {
             if (!phoneNumbers.add(normalizedPhone)) {
                 throw new BadRequestException("DUPLICATE_ADMIN_PHONE", "error.duplicate_admin_phone");
             }
-        }
-    }
-
-    private void sendStatusUpdateNotificationToUser(Reservation reservation, az.fitnest.catalog.model.enums.ReservationStatus newStatus, String reason) {
-        if (reservation == null || reservation.getUserId() == null) {
-            return;
-        }
-        final Long userId = reservation.getUserId();
-        final String gymName = reservation.getGym() != null ? reservation.getGym().getName() : "";
-        final String lessonName = reservation.getLessonType() != null ? reservation.getLessonType() :
-                (reservation.getCategory() != null ? reservation.getCategory().getName() : "Məşq");
-        
-        // Resolve user language preference from UserServiceGrpcClient
-        String userLang = "AZ";
-        try {
-            az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(userId);
-            if (user != null && user.getLanguage() != null && !user.getLanguage().isEmpty()) {
-                userLang = user.getLanguage().toUpperCase();
-            }
-        } catch (Exception e) {
-            // Ignored
-        }
-
-        final String title;
-        final String body;
-
-        if (newStatus == az.fitnest.catalog.model.enums.ReservationStatus.REJECTED) {
-            // Manual translations only: gym rejection reasons stay in AZ;
-            // EN/RU push copy comes from admin-provided templates.
-            String targetReason = reason;
-
-            switch (userLang) {
-                case "EN":
-                    title = "Reservation Not Approved";
-                    if (targetReason != null && !targetReason.trim().isEmpty()) {
-                        body = String.format("%s - %s reservation was not approved. Reason: %s", gymName, lessonName, targetReason);
-                    } else {
-                        body = String.format("%s - %s reservation was not approved.", gymName, lessonName);
-                    }
-                    break;
-                case "RU":
-                    title = "Бронирование отклонено";
-                    if (targetReason != null && !targetReason.trim().isEmpty()) {
-                        body = String.format("%s - %s ваше бронирование не одобрено. Причина: %s", gymName, lessonName, targetReason);
-                    } else {
-                        body = String.format("%s - %s ваше бронирование не одобрено.", gymName, lessonName);
-                    }
-                    break;
-                case "AZ":
-                default:
-                    title = "Rezervasiya təsdiq edilmədi";
-                    if (targetReason != null && !targetReason.trim().isEmpty()) {
-                        body = String.format("%s - %s rezervasiyanız təsdiq edilmədi. Səbəb: %s", gymName, lessonName, targetReason);
-                    } else {
-                        body = String.format("%s - %s rezervasiyanız təsdiq edilmədi.", gymName, lessonName);
-                    }
-                    break;
-            }
-        } else if (newStatus == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED) {
-            switch (userLang) {
-                case "EN":
-                    title = "Reservation Confirmed";
-                    body = String.format("Your reservation for %s - %s has been successfully confirmed!", gymName, lessonName);
-                    break;
-                case "RU":
-                    title = "Бронирование подтверждено";
-                    body = String.format("Ваше бронирование %s - %s успешно подтверждено!", gymName, lessonName);
-                    break;
-                case "AZ":
-                default:
-                    title = "Rezervasiya təsdiqləndi";
-                    body = String.format("%s - %s rezervasiyanız uğurla təsdiqləndi!", gymName, lessonName);
-                    break;
-            }
-        } else {
-            return;
-        }
-
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(
-                new org.springframework.transaction.support.TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        CompletableFuture.runAsync(() -> {
-                            try {
-                                notificationsServiceClient.sendPushNotification(userId, title, body);
-                            } catch (Exception e) {
-                                // Ignore to avoid breaking execution
-                            }
-                        });
-                    }
-                }
-            );
-        } else {
-            CompletableFuture.runAsync(() -> {
-                try {
-                    notificationsServiceClient.sendPushNotification(userId, title, body);
-                } catch (Exception e) {
-                    // Ignore
-                }
-            });
         }
     }
 
