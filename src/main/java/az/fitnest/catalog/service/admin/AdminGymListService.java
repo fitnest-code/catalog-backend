@@ -27,16 +27,11 @@ import java.util.stream.Stream;
 @RequiredArgsConstructor
 public class AdminGymListService {
 
-    /** lower() + Azerbaijani letters folded to Latin (ı/İ→i, ə→e, ş→s, ç→c, ğ→g, ö→o, ü→u); U+0307 from lower('İ') is dropped. */
-    private static final String FROM = "ıİəşçğöü̇";
-    private static final String TO = "iiescgou";
-    private static final String FOLD = "translate(lower(%s), '" + FROM + "', '" + TO + "')";
-
     private static final Map<String, String> ORDER = Map.of(
-            "name_asc", fold("g.name") + " ASC",
-            "name_desc", fold("g.name") + " DESC",
-            "owner_asc", fold("o.owner_name") + " ASC NULLS LAST",
-            "owner_desc", fold("o.owner_name") + " DESC NULLS LAST",
+            "name_asc", AdminSqlText.fold("g.name") + " ASC",
+            "name_desc", AdminSqlText.fold("g.name") + " DESC",
+            "owner_asc", AdminSqlText.fold("o.owner_name") + " ASC NULLS LAST",
+            "owner_desc", AdminSqlText.fold("o.owner_name") + " DESC NULLS LAST",
             "oldest", "g.created_date ASC NULLS LAST",
             "newest", "g.created_date DESC NULLS LAST");
 
@@ -128,9 +123,9 @@ public class AdminGymListService {
         String term = search == null ? "" : search.strip();
         if (!term.isEmpty()) {
             where.add(Stream.of("g.name", "g.city", "g.rayon", "g.address_text", "o.owner_name")
-                    .map(column -> fold(column) + " LIKE :q ESCAPE '\\'")
+                    .map(column -> AdminSqlText.fold(column) + " LIKE :q ESCAPE '\\'")
                     .collect(Collectors.joining(" OR ", "(", ")")));
-            params.put("q", "%" + likeEscape(foldJava(term)) + "%");
+            params.put("q", AdminSqlText.likePattern(term));
         }
         return new Filter(where, params);
     }
@@ -184,24 +179,5 @@ public class AdminGymListService {
 
     private static String from(List<String> where) {
         return FROM_GYMS.formatted(String.join(" AND ", where));
-    }
-
-    private static String fold(String column) {
-        return FOLD.formatted(column);
-    }
-
-    /** Same folding as {@link #FOLD}, for the search term. */
-    static String foldJava(String text) {
-        StringBuilder out = new StringBuilder();
-        for (char c : text.toLowerCase(Locale.ROOT).toCharArray()) {
-            int i = FROM.indexOf(c);
-            if (i < 0) out.append(c);
-            else if (i < TO.length()) out.append(TO.charAt(i));
-        }
-        return out.toString();
-    }
-
-    static String likeEscape(String text) {
-        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 }
