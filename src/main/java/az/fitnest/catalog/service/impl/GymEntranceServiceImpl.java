@@ -208,29 +208,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .build();
     }
 
-    private static final java.util.Set<String> FROZEN_STATUSES = java.util.Set.of(
-            "frozen", "dondurulub", "donmuş", "donmus", "заморожен", "■■■■■■■■■");
-
-    private boolean isSubscriptionStatusFrozen(String status) {
-        if (status == null || status.isEmpty()) {
-            return false;
-        }
-        return FROZEN_STATUSES.contains(status.toLowerCase().trim());
-    }
-
-    /**
-     * Check if a subscription status from the order-backend gRPC service represents an active subscription.
-     * The gRPC response may contain translated status values (e.g. "Aktiv" in AZ, "Активный" in RU)
-     * or special statuses like "last_7_days" or "changed", all of which mean the subscription IS active.
-     * Only "none", "cancelled", "expired" (case-insensitive) mean NOT active.
-     */
-    private boolean isSubscriptionStatusActive(String status) {
-        if (status == null || status.isEmpty()) return false;
-        String lower = status.toLowerCase().trim();
-        if (isSubscriptionStatusFrozen(lower)) return false;
-        return !lower.equals("none") && !lower.equals("cancelled") && !lower.equals("expired");
-    }
-
     @Override
     @Transactional(readOnly = true)
     public boolean checkGymEntranceEligibilitySimple(Object principal) {
@@ -245,7 +222,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
             throw new IllegalStateException("error.subscription_fetch_failed");
         }
         String status = subResp.getSubscriptionStatus();
-        if (!isSubscriptionStatusActive(status)) {
+        if (!az.fitnest.catalog.util.SubscriptionStatusRule.canEnterGym(status)) {
             return false;
         }
         int visitLimitRemaining = subResp.getRemainingLimit();
@@ -365,14 +342,14 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 az.fitnest.order.grpc.ActiveSubscriptionResponse subResp =
                         orderServiceGrpcClient.getActiveSubscription(userId);
                 String subStatus = subResp.getSubscriptionStatus();
-                if (isSubscriptionStatusFrozen(subStatus)) {
+                if (az.fitnest.catalog.util.SubscriptionStatusRule.isFrozen(subStatus)) {
                     allowed = false;
                     reason = "SUBSCRIPTION_FROZEN";
                     decision = "SUBSCRIPTION_FROZEN";
                     messageKey = "error.subscription_frozen";
                     rejectAttempt(userId, gym, packageName, qrScanId,
                             VisitAttemptEventPublisher.SUBSCRIPTION_FROZEN, scanMoment);
-                } else if (!isSubscriptionStatusActive(subStatus)) {
+                } else if (!az.fitnest.catalog.util.SubscriptionStatusRule.canEnterGym(subStatus)) {
                     allowed = false;
                     reason = "NO_ACTIVE_SUBSCRIPTION";
                     rejectAttempt(userId, gym, packageName, qrScanId,
@@ -717,7 +694,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         try {
             subResp = orderServiceGrpcClient.getActiveSubscription(userId);
             String status = subResp.getSubscriptionStatus();
-            if (isSubscriptionStatusFrozen(status)) {
+            if (az.fitnest.catalog.util.SubscriptionStatusRule.isFrozen(status)) {
                 return GymEntranceEligibilityResponse.builder()
                         .allowed(false)
                         .status("INELIGIBLE")
@@ -725,7 +702,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                         .reasonCode("SUBSCRIPTION_FROZEN")
                         .build();
             }
-            if (!isSubscriptionStatusActive(status)) {
+            if (!az.fitnest.catalog.util.SubscriptionStatusRule.canEnterGym(status)) {
                 return GymEntranceEligibilityResponse.builder()
                         .allowed(false)
                         .status("INELIGIBLE")

@@ -277,13 +277,8 @@ public class StoreServiceImpl implements StoreService {
                   az.fitnest.order.grpc.ActiveSubscriptionResponse subResp =
                           orderServiceGrpcClient.getActiveSubscription(userId);
                   String subStatus = subResp != null ? subResp.getSubscriptionStatus() : "";
-                  if (subStatus != null) {
-                      String lower = subStatus.toLowerCase().trim();
-                      java.util.Set<String> frozenVariants = java.util.Set.of(
-                              "frozen", "dondurulub", "zamorjen", "donmuş");
-                      if (frozenVariants.contains(lower)) {
-                          visibleDiscounts = Collections.emptyList();
-                      }
+                  if (az.fitnest.catalog.util.SubscriptionStatusRule.isFrozen(subStatus)) {
+                      visibleDiscounts = Collections.emptyList();
                   }
               } catch (Exception ignored) {
                   // Fail-open: if order-backend is unreachable, show discounts normally

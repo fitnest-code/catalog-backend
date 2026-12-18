@@ -112,7 +112,7 @@ public class GymEntranceV6Service {
     if (active == null
         || active.getPackageId() <= 0
         || status == null
-        || !(status.equalsIgnoreCase("ACTIVE") || status.equalsIgnoreCase("FINISHED"))) {
+        || !az.fitnest.catalog.util.SubscriptionStatusRule.isActiveOrFinished(status)) {
       throw error(HttpStatus.CONFLICT, "NO_ACTIVE_SUBSCRIPTION");
     }
     long packageId = active.getPackageId();

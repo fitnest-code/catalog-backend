@@ -151,7 +151,7 @@ public class ReservationQueryServiceImpl implements az.fitnest.catalog.service.R
             log.info("[Availability] Package check skipped: subIsPresent={}, gymIsPresent={}", sub != null, gym != null);
         }
         final boolean isPackageSupported = isPkgSupported;
-        final boolean isSubscriptionActive = sub != null && "Active".equalsIgnoreCase(sub.getSubscriptionStatus());
+        final boolean isSubscriptionActive = sub != null && az.fitnest.catalog.util.SubscriptionStatusRule.isActive(sub.getSubscriptionStatus());
         log.info("[Availability] Final flags: isSubscriptionActive={}, isPackageSupported={}", isSubscriptionActive, isPackageSupported);
 
         LocalDateTime now = LocalDateTime.now(clock);

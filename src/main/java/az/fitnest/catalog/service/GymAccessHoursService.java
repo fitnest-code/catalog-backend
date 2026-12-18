@@ -290,8 +290,7 @@ public class GymAccessHoursService {
         String packageName;
         try {
             var sub = orderServiceGrpcClient.getActiveSubscription(userId);
-            if (sub.getSubscriptionStatus() == null
-                    || !"ACTIVE".equalsIgnoreCase(sub.getSubscriptionStatus().trim())
+            if (!az.fitnest.catalog.util.SubscriptionStatusRule.isActive(sub.getSubscriptionStatus())
                     || sub.getPackageId() <= 0) {
                 return null;
             }
