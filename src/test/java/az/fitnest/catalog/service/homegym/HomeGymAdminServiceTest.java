@@ -89,7 +89,8 @@ class HomeGymAdminServiceTest {
         ruleService = mock(HomeGymRuleService.class);
         membershipPolicyRepository = mock(GymMembershipPolicyV4Repository.class);
         kafkaTemplate = mock(KafkaTemplate.class);
-        service = new HomeGymAdminService(gymRepository, gymAdminRepository, packagePriceRepository,
+        service = new HomeGymAdminService(gymRepository, gymAdminRepository,
+                new az.fitnest.catalog.service.admin.AdminGymAccess(gymRepository, gymAdminRepository), packagePriceRepository,
                 timeSlotRuleRepository, ruleService, membershipPolicyRepository, kafkaTemplate);
         when(membershipPolicyRepository.existsById(GYM_ID)).thenReturn(false);
 
@@ -722,7 +723,7 @@ class HomeGymAdminServiceTest {
     void anAnonymousRequestIsForbidden() {
         SecurityContextHolder.clearContext();
 
-        assertThrows(ForbiddenException.class, () -> service.getState(GYM_ID));
+        assertThrows(az.fitnest.catalog.exception.UnauthorizedException.class, () -> service.getState(GYM_ID));
         verify(gymAdminRepository, never()).existsByGymIdAndUserId(anyLong(), anyLong());
     }
 

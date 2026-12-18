@@ -89,7 +89,8 @@ class GymWriteServiceV3MultilingualTest {
                 gymRepository, gymDescriptionRepository, savedGymRepository, categoryRepository,
                 reverseGeocodingService, fileStorageService, orderServiceGrpcClient, gymImageRepository,
                 supportedServiceRepository, identityServiceGrpcClient, trainerRepository, lessonTypeRepository,
-                trainerReservationDateRepository, gymAdminRepository, reservationRepository, gymTrainerService,
+                trainerReservationDateRepository, gymAdminRepository,
+                new az.fitnest.catalog.service.admin.AdminGymAccess(gymRepository, gymAdminRepository), reservationRepository, gymTrainerService,
                 gymQrCodeService, gymEntranceHistoryRepository, translationService, gymTranslationWriter,
                 imageUploadExecutor, notificationsServiceClient, userServiceGrpcClient, gymActivationNotifier,
                 homeGymPackageEventPublisher));

@@ -62,6 +62,7 @@ public class HomeGymAdminService {
 
     private final GymRepository gymRepository;
     private final GymAdminRepository gymAdminRepository;
+    private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
     private final GymPackagePriceRepository packagePriceRepository;
     private final GymTimeSlotRuleRepository timeSlotRuleRepository;
     private final HomeGymRuleService ruleService;
@@ -554,21 +555,8 @@ public class HomeGymAdminService {
         }
         Gym gym = gymRepository.findWithDetailsById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-        ensureGymAccess(gymId);
+        adminGymAccess.requireStaff(gymId);
         return gym;
-    }
-
-    private void ensureGymAccess(Long gymId) {
-        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        boolean isAdmin = authentication != null && authentication.getAuthorities().stream()
-                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
-        if (isAdmin) {
-            return;
-        }
-        Long userId = UserContext.getCurrentUserId();
-        if (userId == null || !gymAdminRepository.existsByGymIdAndUserId(gymId, userId)) {
-            throw new ForbiddenException("error.forbidden", "FORBIDDEN");
-        }
     }
 
     private Set<Long> offeredPackageIds(Gym gym) {

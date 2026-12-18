@@ -41,6 +41,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     private final GymRepository gymRepository;
     private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
     private final GymAdminRepository gymAdminRepository;
+    private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
     private final az.fitnest.catalog.repository.CategoryRepository categoryRepository;
     private final ReservationRepository reservationRepository;
     private final OrderServiceGrpcClient orderServiceGrpcClient;
@@ -92,21 +93,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
 
     private Double calculateDistanceMeters(Double lat1, Double lng1, Double lat2, Double lng2) {
         return GeoDistance.distanceMeters(lat1, lng1, lat2, lng2);
-    }
-
-    private void verifyGymOwnership(Long gymId) {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) {
-            throw new UnauthorizedException("Unauthorized");
-        }
-        boolean isAdmin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (isAdmin) {
-            return;
-        }
-        Long userId = UserContext.getCurrentUserId();
-        if (userId == null || !gymAdminRepository.existsByGymIdAndUserId(gymId, userId)) {
-            throw new ForbiddenException("You do not have access to this gym");
-        }
     }
 
     private int getPackageRank(String packageName) {
@@ -874,7 +860,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     @Transactional(readOnly = true)
     public GymAnalyticsResponse getGymAnalytics(Long gymId, LocalDateTime startDate, LocalDateTime endDate,
                                                  String statusFilter, String sort, int page, int pageSize) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         if (!gymRepository.existsById(gymId)) {
             throw new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found");
         }
@@ -1023,7 +1009,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     @Override
     @Transactional
     public void updateGymAnalyticsOverrides(Long gymId, az.fitnest.catalog.dto.request.UpdateGymAnalyticsRequest request) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
 

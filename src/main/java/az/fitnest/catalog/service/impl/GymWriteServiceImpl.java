@@ -112,6 +112,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     private final az.fitnest.catalog.repository.LessonTypeRepository lessonTypeRepository;
     private final TrainerReservationDateRepository trainerReservationDateRepository;
     private final GymAdminRepository gymAdminRepository;
+    private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
     private final ReservationRepository reservationRepository;
     private final GymTrainerService gymTrainerService;
     private final GymQrCodeService gymQrCodeService;
@@ -1538,7 +1539,7 @@ public class GymWriteServiceImpl implements GymWriteService {
         Reservation reservation = reservationRepository.findById(reservationId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
 
-        verifyGymOwnership(reservation.getGym().getId());
+        adminGymAccess.requireStaff(reservation.getGym().getId());
 
         az.fitnest.catalog.model.enums.ReservationStatus oldStatus = reservation.getStatus();
         reservation.setStatus(status);
@@ -1568,7 +1569,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     @Override
     @Transactional
     public void addLessonHourAdmin(Long gymId, az.fitnest.catalog.dto.request.LessonHourRequest request) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         if (request.lessonTypeId() == null) {
             throw new BadRequestException("LESSON_TYPE_REQUIRED", "error.lesson_type_required");
         }
@@ -1611,7 +1612,7 @@ public class GymWriteServiceImpl implements GymWriteService {
         trainerReservationDateRepository.findById(lessonHourId).ifPresent(session -> {
             Long gymId = session.getGymId();
             if (gymId != null) {
-                verifyGymOwnership(gymId);
+                adminGymAccess.requireStaff(gymId);
             }
 
             List<az.fitnest.catalog.model.entity.Reservation> reservations = reservationRepository.findByReservationDateId(lessonHourId);
@@ -2949,19 +2950,5 @@ public class GymWriteServiceImpl implements GymWriteService {
         address.setAddressText(text);
     }
 
-    private void verifyGymOwnership(Long gymId) {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) {
-            throw new az.fitnest.catalog.exception.UnauthorizedException("Unauthorized");
-        }
-        boolean isAdmin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (isAdmin) {
-            return;
-        }
-        Long userId = UserContext.getCurrentUserId();
-        if (userId == null || !gymAdminRepository.existsByGymIdAndUserId(gymId, userId)) {
-            throw new ForbiddenException("You do not have access to this gym");
-        }
-    }
 }
 

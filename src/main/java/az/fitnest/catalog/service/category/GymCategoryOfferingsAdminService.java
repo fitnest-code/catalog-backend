@@ -68,6 +68,7 @@ public class GymCategoryOfferingsAdminService {
 
     private final GymRepository gymRepository;
     private final GymAdminRepository gymAdminRepository;
+    private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
     private final CategoryRepository categoryRepository;
     private final GymPackagePriceRepository gymPrices;
     private final GymCategoryPackagePriceRepository categoryPrices;
@@ -291,20 +292,8 @@ public class GymCategoryOfferingsAdminService {
     private Gym requireGym(Long gymId) {
         Gym gym = gymRepository.findWithDetailsById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-        ensureGymAccess(gymId);
+        adminGymAccess.requireStaff(gymId);
         return gym;
-    }
-
-    // Same access rule as HomeGymAdminService: platform ADMIN, or an admin explicitly linked to the gym.
-    private void ensureGymAccess(Long gymId) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        boolean isAdmin = auth != null
-                && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
-        if (isAdmin) return;
-        Long userId = UserContext.getCurrentUserId();
-        if (userId == null || !gymAdminRepository.existsByGymIdAndUserId(gymId, userId)) {
-            throw new ForbiddenException("error.forbidden", "FORBIDDEN");
-        }
     }
 
     private void requireCategory(Gym gym, Long categoryId) {

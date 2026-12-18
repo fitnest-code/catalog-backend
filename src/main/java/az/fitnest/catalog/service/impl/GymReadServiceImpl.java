@@ -79,6 +79,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
     private final az.fitnest.catalog.repository.SupportedServiceRepository supportedServiceRepository;
     private final az.fitnest.catalog.repository.GymAdminRepository gymAdminRepository;
+    private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
     private final az.fitnest.catalog.service.GymQrCodeService gymQrCodeService;
     private final az.fitnest.catalog.client.StorageGrpcClient storageGrpcClient;
     private final java.util.concurrent.Executor taskExecutor;
@@ -1273,7 +1274,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @Override
     @Transactional(readOnly = true)
     public az.fitnest.catalog.dto.response.GymInfoAdminResponse getGymDetailsAdmin(Long gymId) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
 
@@ -1360,7 +1361,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @Override
     @Transactional(readOnly = true)
     public az.fitnest.catalog.dto.response.GymWorkHoursAdminResponse getGymWorkHours(Long gymId) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
         
@@ -1497,7 +1498,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @Override
     @Transactional(readOnly = true)
     public PaginatedResponse<ReservationAdminResponse> getGymReservationsAdmin(Long gymId, ReservationStatus status, int page, int pageSize) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         Pageable pageable = PageRequest.of(Math.max(0, page - 1), pageSize, Sort.by(Sort.Direction.DESC, "createdDate"));
         Page<Reservation> reservationPage;
 
@@ -1548,7 +1549,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         Reservation r = reservationRepository.findById(reservationId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
 
-        verifyGymOwnership(r.getGym().getId());
+        adminGymAccess.requireStaff(r.getGym().getId());
 
         CachedUser user = null;
         try {
@@ -1589,7 +1590,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @Override
     @Transactional(readOnly = true)
     public ReservationStatsResponse getGymReservationStats(Long gymId) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         long total = reservationRepository.countByGymId(gymId);
         long pending = reservationRepository.countByGymIdAndStatus(gymId, ReservationStatus.PENDING);
         long confirmed = reservationRepository.countByGymIdAndStatus(gymId, ReservationStatus.APPROVED);
@@ -1648,7 +1649,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @Override
     @Transactional(readOnly = true)
     public PaginatedResponse<az.fitnest.catalog.dto.response.LessonHourResponse> getGymLessonHoursAdmin(Long gymId, java.time.LocalDate startDate, java.time.LocalDate endDate, int page, int pageSize) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
 
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Baku"));
         // Bu endpoint heç vaxt bugündən köhnə dərsləri göstərmir; keçmiş "Arxiv" endpoint-inin işidir.
@@ -1692,7 +1693,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @Override
     @Transactional(readOnly = true)
     public PaginatedResponse<az.fitnest.catalog.dto.response.LessonHourResponse> getGymLessonHoursArchiveAdmin(Long gymId, int page, int pageSize) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
 
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Baku"));
 
@@ -1734,7 +1735,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         trainerReservationDateRepository.findById(lessonHourId).ifPresent(session -> {
             Long gymId = session.getGymId();
             if (gymId != null) {
-                verifyGymOwnership(gymId);
+                adminGymAccess.requireStaff(gymId);
             }
         });
 
@@ -1782,21 +1783,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     private String cleanPackageName(String name) {
         if (name == null) return null;
         return name.replace(" Plan", "").replace(" plan", "").trim();
-    }
-
-    private void verifyGymOwnership(Long gymId) {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) {
-            throw new UnauthorizedException("Unauthorized");
-        }
-        boolean isAdmin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (isAdmin) {
-            return;
-        }
-        Long userId = UserContext.getCurrentUserId();
-        if (userId == null || !gymAdminRepository.existsByGymIdAndUserId(gymId, userId)) {
-            throw new ForbiddenException("You do not have access to this gym");
-        }
     }
 
     private int getPackageRank(String packageName) {
@@ -2959,7 +2945,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @Override
     @Transactional(readOnly = true)
     public GymInfoAdminResponseV2 getGymDetailsAdminV2(Long gymId) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
 
