@@ -108,7 +108,6 @@ public class GymMembershipPolicyV4Service {
         "landing-gym-filters",
         "landing-gyms-v2",
         "landing-gym-detail-v2",
-        "landing-gym-filters-v2",
         "landing-stats"
       },
       allEntries = true)

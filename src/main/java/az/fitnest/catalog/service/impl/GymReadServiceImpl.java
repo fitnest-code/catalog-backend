@@ -473,7 +473,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(value = "main-page-gyms", key = "{#userId, #page, #pageSize, #userLat, #userLng}")
+    @Cacheable(value = "main-page-gyms",
+            key = "{#userId, #page, #pageSize, #userLat, #userLng, T(az.fitnest.catalog.util.UserContext).getUserLanguage()}")
     public PaginatedResponse<GymMainPageResponse> getClosestGyms(Long userId, int page, int pageSize, Double userLat,
             Double userLng) {
         return getGyms(userId, null, "CLOSEST", null, null, page, pageSize, userLat, userLng, "desc");
@@ -482,7 +483,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @Transactional(readOnly = true)
     @Cacheable(
         value = "gym-listings",
-        key = "{#userId != null && 'SAVED'.equalsIgnoreCase(#type) ? #userId : 0, " +
+        // Per user for every type: each item carries this user's saved flag.
+        key = "{#userId != null ? #userId : 0, " +
               "#q != null ? #q : '', " +
               "#type != null ? #type : '', " +
               "#categoryId != null ? #categoryId : 0, " +
