@@ -21,6 +21,8 @@ import java.util.List;
 import az.fitnest.catalog.service.TranslationService;
 
 @RestController
+// Rewrites text every app user sees: platform admins only (the gateway checks login, not role).
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
 @RequestMapping("/api/v1/admin/translations")
 @RequiredArgsConstructor
 @Tag(name = "Translation Management", description = "Tərcümələri idarə etmək üçün ucluqlar")
