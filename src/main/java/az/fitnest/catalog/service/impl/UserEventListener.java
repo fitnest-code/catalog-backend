@@ -30,11 +30,6 @@ public class UserEventListener {
     public void handleUserEvent(Map<String, Object> event) {
         String eventType = (String) event.get("eventType");
         Long userId = event.get("userId") == null ? null : parseUserId(event.get("userId"));
-        if (userId != null && USER_CHANGED.contains(eventType)) {
-            // UserServiceGrpcClient#getUserById caches under "users"; its language picks the gym texts.
-            java.util.Optional.ofNullable(cacheManager.getCache("users")).ifPresent(cache -> cache.evict(userId));
-        }
-
         if ("USER_HARD_DELETED".equals(eventType)) {
             if (userId != null) {
                 log.warn("Received USER_HARD_DELETED event. Purging all data for userId: {}", userId);
@@ -50,6 +45,15 @@ public class UserEventListener {
                 } catch (Exception e) {
                     log.error("Failed to purge catalog data for userId: {}", userId, e);
                 }
+            }
+        }
+        // After the purge, and best-effort: a cache outage must not skip erasing the user's data.
+        if (userId != null && USER_CHANGED.contains(eventType)) {
+            try {
+                // UserServiceGrpcClient#getUserById caches under "users"; its language picks the gym texts.
+                java.util.Optional.ofNullable(cacheManager.getCache("users")).ifPresent(cache -> cache.evict(userId));
+            } catch (RuntimeException e) {
+                log.warn("Could not evict cached user {}: {}", userId, e.getMessage());
             }
         }
     }
