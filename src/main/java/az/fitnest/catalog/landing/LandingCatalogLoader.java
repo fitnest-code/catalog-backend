@@ -1,6 +1,6 @@
 package az.fitnest.catalog.landing;
 
-import az.fitnest.catalog.client.OrderServiceGrpcClient;
+import az.fitnest.catalog.service.PackageDirectory;
 import az.fitnest.catalog.landing.LandingCatalog.Entry;
 import az.fitnest.catalog.landing.LandingCatalog.Listing;
 import az.fitnest.catalog.landing.LandingCatalog.Localized;
@@ -94,10 +94,7 @@ class LandingCatalogLoader {
     private final CategoryRepository categoryRepository;
     private final TrainerRepository trainerRepository;
     private final GymMembershipPolicyV4Service membershipPolicyService;
-    private final OrderServiceGrpcClient orderClient;
-
-    /** Kept for when the order service does not answer, so gyms do not all turn bronze for a minute. */
-    private volatile List<SubscriptionPackageInfo> lastPlans = List.of();
+    private final PackageDirectory packageDirectory;
 
     @Transactional(readOnly = true)
     public LandingCatalog load() {
@@ -399,13 +396,14 @@ class LandingCatalogLoader {
                 monthlyVisits);
     }
 
+    /** The directory serves the plans it knew when the order service does not answer, so gyms do not all turn bronze. */
     private List<SubscriptionPackageInfo> plans() {
         try {
-            lastPlans = orderClient.getGymPlans();
+            return packageDirectory.gymPlans();
         } catch (RuntimeException e) {
-            log.warn("Order service did not answer, landing keeps the plans it knew", e);
+            log.warn("Order service did not answer and no plans were ever loaded", e);
+            return List.of();
         }
-        return lastPlans;
     }
 
     private Translations translations() {

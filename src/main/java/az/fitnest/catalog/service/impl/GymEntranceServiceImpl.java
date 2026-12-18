@@ -95,10 +95,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         return GeoDistance.distanceMeters(lat1, lng1, lat2, lng2);
     }
 
-    private int getPackageRank(String packageName) {
-        return az.fitnest.catalog.util.MembershipTier.rankOf(packageName);
-    }
-
     private boolean isWithinWorkingHours(Gym gym, String gender) {
         boolean noHours = (gym.getGeneralWorkHours() == null || gym.getGeneralWorkHours().isEmpty()) &&
                 (gym.getWorkHoursMan() == null || gym.getWorkHoursMan().isEmpty()) &&

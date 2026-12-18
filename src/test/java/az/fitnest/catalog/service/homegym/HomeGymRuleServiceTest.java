@@ -61,8 +61,7 @@ class HomeGymRuleServiceTest {
         membershipPolicies =
                 mock(az.fitnest.catalog.repository.GymMembershipPolicyV4Repository.class);
         service = new HomeGymRuleService(packagePriceRepository, timeSlotRuleRepository,
-                orderServiceGrpcClient, membershipPolicies);
-        clearPackageContextCache();
+                new az.fitnest.catalog.service.PackageDirectory(orderServiceGrpcClient), membershipPolicies);
         when(orderServiceGrpcClient.getGymPlans()).thenReturn(List.of(
                 plan(BRONZE, "Bronze"), plan(SILVER, "Silver"),
                 plan(GOLD, "Gold"), plan(PLATINUM, "Platinum")));
@@ -555,13 +554,6 @@ class HomeGymRuleServiceTest {
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
-
-    @SuppressWarnings("unchecked")
-    private static void clearPackageContextCache() throws Exception {
-        Field field = HomeGymRuleService.class.getDeclaredField("PACKAGE_CONTEXT_CACHE");
-        field.setAccessible(true);
-        ((ConcurrentHashMap<Long, ?>) field.get(null)).clear();
-    }
 
     private static SubscriptionPackageInfo plan(long id, String name) {
         return SubscriptionPackageInfo.newBuilder().setPackageId(id).setName(name).build();

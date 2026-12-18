@@ -55,7 +55,8 @@ class GymAccessHoursServiceTest {
         homeGymRuleService = mock(HomeGymRuleService.class);
         orderServiceGrpcClient = mock(OrderServiceGrpcClient.class);
         service = new GymAccessHoursService(
-                gymRepository, timeSlotRuleRepository, homeGymRuleService, orderServiceGrpcClient);
+                gymRepository, timeSlotRuleRepository, homeGymRuleService, orderServiceGrpcClient,
+                new az.fitnest.catalog.service.PackageDirectory(orderServiceGrpcClient));
 
         gym = new Gym();
         gym.setId(GYM_ID);

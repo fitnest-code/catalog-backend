@@ -56,7 +56,7 @@ public class GymDetailV3Service {
     private final SavedGymRepository savedGymRepository;
     private final GymImageRepository gymImageRepository;
     private final TranslationRepository translationRepository;
-    private final OrderServiceGrpcClient orderServiceGrpcClient;
+    private final az.fitnest.catalog.service.PackageDirectory packageDirectory;
     private final Executor taskExecutor;
 
     @Transactional(readOnly = true)
@@ -160,8 +160,7 @@ public class GymDetailV3Service {
             return Collections.emptyMap();
         }
         try {
-            return orderServiceGrpcClient.getPackageNamesByIds(packageIds).stream()
-                    .collect(Collectors.toMap(PackageNameInfo::getPackageId, info -> info, (left, right) -> left));
+            return packageDirectory.infosByIds(packageIds);
         } catch (Exception ignored) {
             return Collections.emptyMap();
         }

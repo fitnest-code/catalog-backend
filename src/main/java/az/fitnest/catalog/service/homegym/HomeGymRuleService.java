@@ -1,6 +1,5 @@
 package az.fitnest.catalog.service.homegym;
 
-import az.fitnest.catalog.client.OrderServiceGrpcClient;
 import az.fitnest.catalog.dto.v4.GymMembershipPolicyV4;
 import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.model.entity.GymMembershipPolicyV4Entity;
@@ -33,7 +32,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -50,13 +48,10 @@ public class HomeGymRuleService {
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
     private static final Set<String> ALL_DAYS = Set.of(
             "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY");
-    private static final long PACKAGE_CONTEXT_TTL_MILLIS = 10 * 60 * 1000L;
-    private static final ConcurrentHashMap<Long, CachedPackageContext> PACKAGE_CONTEXT_CACHE =
-            new ConcurrentHashMap<>();
 
     private final GymPackagePriceRepository packagePriceRepository;
     private final GymTimeSlotRuleRepository timeSlotRuleRepository;
-    private final OrderServiceGrpcClient orderServiceGrpcClient;
+    private final az.fitnest.catalog.service.PackageDirectory packageDirectory;
     private final GymMembershipPolicyV4Repository membershipPolicyRepository;
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
@@ -83,9 +78,6 @@ public class HomeGymRuleService {
         }
     }
 
-    private record CachedPackageContext(PackageContext context, long expiresAt) {
-    }
-
     public record CheckInResolution(boolean allowed, String reason, Long ruleId, String pricePackageName,
                                     Double singlePrice, Double unlimitedPrice, String availableHours) {
         public static CheckInResolution rejected(String reason, String availableHours) {
@@ -97,25 +89,18 @@ public class HomeGymRuleService {
         if (packageId == null) {
             return new PackageContext(null, null, 0, List.of());
         }
-        CachedPackageContext cached = PACKAGE_CONTEXT_CACHE.get(packageId);
-        if (cached != null && cached.expiresAt() > System.currentTimeMillis()) {
-            return cached.context();
-        }
         PackageContext resolved = loadPackageContext(packageId);
         if (resolved == null) {
-            // Never cache a transient gRPC failure: it would degrade rank/eligibility
-            // resolution for this package until the next deployment.
+            // Order-backend did not answer and nothing was known: degrade for this call only, never remember it.
             return new PackageContext(packageId, null, 0, List.of(packageId));
         }
-        PACKAGE_CONTEXT_CACHE.put(packageId,
-                new CachedPackageContext(resolved, System.currentTimeMillis() + PACKAGE_CONTEXT_TTL_MILLIS));
         return resolved;
     }
 
     private PackageContext loadPackageContext(Long packageId) {
         List<az.fitnest.order.grpc.SubscriptionPackageInfo> plans;
         try {
-            plans = orderServiceGrpcClient.getGymPlans();
+            plans = packageDirectory.gymPlans();
         } catch (Exception e) {
             return null;
         }
@@ -128,18 +113,18 @@ public class HomeGymRuleService {
         }
         if (name == null) {
             try {
-                var infos = orderServiceGrpcClient.getPackageNamesByIds(List.of(packageId));
+                var infos = packageDirectory.infosByIds(List.of(packageId));
                 if (!infos.isEmpty()) {
-                    name = infos.get(0).getName();
+                    name = infos.get(packageId).getName();
                 }
             } catch (Exception ignored) {
                 // fall through with unknown rank
             }
         }
-        int rank = packageRank(name);
+        int rank = az.fitnest.catalog.util.MembershipTier.rankOf(name);
         List<Long> eligible = new ArrayList<>();
         for (var plan : plans) {
-            if (packageRank(plan.getName()) <= rank) {
+            if (az.fitnest.catalog.util.MembershipTier.rankOf(plan.getName()) <= rank) {
                 eligible.add(plan.getPackageId());
             }
         }
@@ -198,8 +183,8 @@ public class HomeGymRuleService {
         }
         List<Long> ids = new ArrayList<>();
         try {
-            for (var plan : orderServiceGrpcClient.getGymPlans()) {
-                if (packageRank(plan.getName()) > 0 && packageRank(plan.getName()) <= rank) {
+            for (var plan : packageDirectory.gymPlans()) {
+                if (az.fitnest.catalog.util.MembershipTier.rankOf(plan.getName()) > 0 && az.fitnest.catalog.util.MembershipTier.rankOf(plan.getName()) <= rank) {
                     ids.add(plan.getPackageId());
                 }
             }
@@ -686,7 +671,7 @@ public class HomeGymRuleService {
                 return true;
             }
             if (allowedPackageId != null) {
-                int allowedRank = packageRank(packageContext(allowedPackageId).name());
+                int allowedRank = az.fitnest.catalog.util.MembershipTier.rankOf(packageContext(allowedPackageId).name());
                 // Fail closed when either package name is unknown (rank 0).
                 if (allowedRank > 0 && rank > 0 && allowedRank <= rank) {
                     return true;
@@ -757,7 +742,4 @@ public class HomeGymRuleService {
         return rule.getStartTime().format(TIME_FORMAT) + "-" + rule.getEndTime().format(TIME_FORMAT);
     }
 
-    private int packageRank(String packageName) {
-        return az.fitnest.catalog.util.MembershipTier.rankOf(packageName);
-    }
 }

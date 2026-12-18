@@ -40,7 +40,7 @@ public class StoreServiceImpl implements StoreService {
     private final TranslationService translationService;
     private final UserServiceGrpcClient userServiceGrpcClient;
     private final OrderServiceGrpcClient orderServiceGrpcClient;
-    private final java.util.Map<Long, String> packageInfoCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final az.fitnest.catalog.service.PackageDirectory packageDirectory;
 
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
@@ -211,20 +211,8 @@ public class StoreServiceImpl implements StoreService {
         }
         if (packageId == null) return "Paket";
         
-        if (packageInfoCache.size() >= 10000) {
-            packageInfoCache.clear();
-        }
-        
-        return packageInfoCache.computeIfAbsent(packageId, id -> {
-            try {
-                java.util.List<az.fitnest.order.grpc.PackageNameInfo> infos = orderServiceGrpcClient.getPackageNamesByIds(java.util.List.of(id));
-                if (infos != null && !infos.isEmpty()) {
-                    return infos.get(0).getName();
-                }
-            } catch (Exception ignored) {}
-
-            return "Paket " + id;
-        });
+        var info = packageDirectory.knownInfosByIds(java.util.List.of(packageId)).get(packageId);
+        return info != null ? info.getName() : "Paket " + packageId;
     }
 
     private boolean isNew(Store store) {

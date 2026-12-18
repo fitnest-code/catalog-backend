@@ -79,6 +79,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
     private final az.fitnest.catalog.repository.SupportedServiceRepository supportedServiceRepository;
     private final az.fitnest.catalog.repository.GymAdminRepository gymAdminRepository;
+    private final az.fitnest.catalog.service.PackageDirectory packageDirectory;
     private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
     private final az.fitnest.catalog.service.GymQrCodeService gymQrCodeService;
     private final az.fitnest.catalog.client.StorageGrpcClient storageGrpcClient;
@@ -94,15 +95,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
     private GymReadServiceImpl self;
-
-    private final com.github.benmanes.caffeine.cache.Cache<Long, List<Long>> eligibleSubscriptionIdsCache = com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
-            .maximumSize(10000)
-            .expireAfterWrite(java.time.Duration.ofMinutes(30))
-            .build();
-    private final com.github.benmanes.caffeine.cache.Cache<Long, az.fitnest.order.grpc.PackageNameInfo> packageInfoCache = com.github.benmanes.caffeine.cache.Caffeine.newBuilder()
-            .maximumSize(10000)
-            .expireAfterWrite(java.time.Duration.ofHours(2))
-            .build();
 
     private String resolveUserLanguage() {
         Long userId = UserContext.getCurrentUserId();
@@ -304,8 +296,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                         .map(GymSubscription::getPackageId)
                         .filter(java.util.Objects::nonNull)
                         .toList();
-                List<az.fitnest.order.grpc.PackageNameInfo> packageInfos = orderServiceGrpcClient
-                        .getPackageNamesByIds(packageIds);
+                List<az.fitnest.order.grpc.PackageNameInfo> packageInfos = List.copyOf(packageDirectory.infosByIds(packageIds).values());
                 java.util.Map<Long, az.fitnest.order.grpc.PackageNameInfo> idToInfo = packageInfos.stream()
                         .collect(java.util.stream.Collectors.toMap(
                                 az.fitnest.order.grpc.PackageNameInfo::getPackageId,
@@ -576,22 +567,9 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .distinct()
                 .toList();
 
-        List<Long> uncachedPackageIds = allPackageIds.stream()
-                .filter(id -> !packageInfoCache.asMap().containsKey(id))
-                .toList();
-        if (!uncachedPackageIds.isEmpty()) {
-            try {
-                List<az.fitnest.order.grpc.PackageNameInfo> newInfos = orderServiceGrpcClient.getPackageNamesByIds(uncachedPackageIds);
-                for (var info : newInfos) {
-                    packageInfoCache.asMap().put(info.getPackageId(), info);
-                }
-            } catch (Exception e) {
-            }
-        }
+        Map<Long, az.fitnest.order.grpc.PackageNameInfo> knownPackages1 = packageDirectory.knownInfosByIds(allPackageIds);
 
-        Map<Long, az.fitnest.order.grpc.PackageNameInfo> finalPackageMap = allPackageIds.stream()
-                .filter(packageInfoCache.asMap()::containsKey)
-                .collect(Collectors.toMap(id -> id, packageInfoCache.asMap()::get));
+        Map<Long, az.fitnest.order.grpc.PackageNameInfo> finalPackageMap = knownPackages1;
         final Map<Long, List<az.fitnest.catalog.model.entity.GymWorkHour>> finalWorkHoursMap = globalWorkHoursMap;
 
         Map<String, String> translationLookup = fetchTranslationsInBulk(gymPage.getContent(), userLanguage);
@@ -791,22 +769,9 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .distinct()
                 .toList();
 
-        List<Long> uncachedPackageIds = pagePackageIds.stream()
-                .filter(id -> !packageInfoCache.asMap().containsKey(id))
-                .toList();
-        if (!uncachedPackageIds.isEmpty()) {
-            try {
-                List<az.fitnest.order.grpc.PackageNameInfo> newInfos = orderServiceGrpcClient.getPackageNamesByIds(uncachedPackageIds);
-                for (var info : newInfos) {
-                    packageInfoCache.asMap().put(info.getPackageId(), info);
-                }
-            } catch (Exception e) {
-            }
-        }
+        Map<Long, az.fitnest.order.grpc.PackageNameInfo> knownPackages2 = packageDirectory.knownInfosByIds(pagePackageIds);
 
-        Map<Long, az.fitnest.order.grpc.PackageNameInfo> manualPackageMap = pagePackageIds.stream()
-                .filter(packageInfoCache.asMap()::containsKey)
-                .collect(Collectors.toMap(id -> id, packageInfoCache.asMap()::get));
+        Map<Long, az.fitnest.order.grpc.PackageNameInfo> manualPackageMap = knownPackages2;
 
         Map<String, String> translationLookup = fetchTranslationsInBulk(pageGyms, userLanguage);
         Map<Long, java.util.Set<Long>> offeredByGym =
@@ -1084,26 +1049,15 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .filter(java.util.Objects::nonNull)
                 .toList();
 
-        List<Long> uncachedPackageIds = packageIds.stream()
-                .filter(id -> !packageInfoCache.asMap().containsKey(id))
-                .toList();
-        if (!uncachedPackageIds.isEmpty()) {
-            try {
-                List<az.fitnest.order.grpc.PackageNameInfo> newInfos = orderServiceGrpcClient.getPackageNamesByIds(uncachedPackageIds);
-                for (var info : newInfos) {
-                    packageInfoCache.asMap().put(info.getPackageId(), info);
-                }
-            } catch (Exception e) {
-            }
-        }
+        Map<Long, az.fitnest.order.grpc.PackageNameInfo> knownPackages3 = packageDirectory.knownInfosByIds(packageIds);
 
         return results.stream()
                 .map(row -> {
                     Long packageId = (Long) row[0];
                     Long count = (Long) row[1];
                     String packageName = "UNKNOWN";
-                    if (packageId != null && packageInfoCache.asMap().containsKey(packageId)) {
-                        packageName = packageInfoCache.asMap().get(packageId).getName();
+                    if (packageId != null && knownPackages3.containsKey(packageId)) {
+                        packageName = knownPackages3.get(packageId).getName();
                     }
                     return new GymSubscriptionCountResponse(
                             packageId,
@@ -1419,8 +1373,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                         .filter(java.util.Objects::nonNull)
                         .toList();
 
-                List<az.fitnest.order.grpc.PackageNameInfo> packageInfos = orderServiceGrpcClient
-                        .getPackageNamesByIds(packageIds);
+                List<az.fitnest.order.grpc.PackageNameInfo> packageInfos = List.copyOf(packageDirectory.infosByIds(packageIds).values());
                 java.util.Map<Long, az.fitnest.order.grpc.PackageNameInfo> idToInfo = packageInfos.stream()
                         .collect(java.util.stream.Collectors.toMap(
                                 az.fitnest.order.grpc.PackageNameInfo::getPackageId,
@@ -1785,49 +1738,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         return name.replace(" Plan", "").replace(" plan", "").trim();
     }
 
-    private int getPackageRank(String packageName) {
-        return az.fitnest.catalog.util.MembershipTier.rankOf(packageName);
-    }
-
-    private List<Long> getEligibleSubscriptionIds(Long subscriptionId) {
-        if (subscriptionId == null) {
-            return java.util.Collections.emptyList();
-        }
-        return eligibleSubscriptionIdsCache.get(subscriptionId, id -> {
-            try {
-                List<az.fitnest.order.grpc.SubscriptionPackageInfo> allPlans = orderServiceGrpcClient.getGymPlans();
-                String userPackageName = null;
-                for (var plan : allPlans) {
-                    if (plan.getPackageId() == id.longValue()) {
-                        userPackageName = plan.getName();
-                        break;
-                    }
-                }
-                if (userPackageName == null) {
-                    List<az.fitnest.order.grpc.PackageNameInfo> nameInfos = orderServiceGrpcClient.getPackageNamesByIds(java.util.List.of(id));
-                    if (!nameInfos.isEmpty()) {
-                        userPackageName = nameInfos.get(0).getName();
-                    }
-                }
-                
-                int userRank = getPackageRank(userPackageName);
-                List<Long> eligibleIds = new java.util.ArrayList<>();
-                for (var plan : allPlans) {
-                    int planRank = getPackageRank(plan.getName());
-                    if (planRank <= userRank) {
-                        eligibleIds.add(plan.getPackageId());
-                    }
-                }
-                if (!eligibleIds.contains(id)) {
-                    eligibleIds.add(id);
-                }
-                return eligibleIds;
-            } catch (Exception e) {
-                return java.util.Collections.singletonList(id);
-            }
-        });
-    }
-
     @Override
     @Transactional(readOnly = true)
     public GymDetailResponseV3 getGymDetailV3(Long userId, Long gymId, Double lat, Double lng) {
@@ -2000,8 +1910,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                         .map(GymSubscription::getPackageId)
                         .filter(java.util.Objects::nonNull)
                         .toList();
-                List<az.fitnest.order.grpc.PackageNameInfo> packageInfos = orderServiceGrpcClient
-                        .getPackageNamesByIds(packageIds);
+                List<az.fitnest.order.grpc.PackageNameInfo> packageInfos = List.copyOf(packageDirectory.infosByIds(packageIds).values());
                 java.util.Map<Long, az.fitnest.order.grpc.PackageNameInfo> idToInfo = packageInfos.stream()
                         .collect(java.util.stream.Collectors.toMap(
                                 az.fitnest.order.grpc.PackageNameInfo::getPackageId,
@@ -2188,7 +2097,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         }
         Map<Long, String> orderPlanNames = new java.util.HashMap<>();
         try {
-            for (var plan : orderServiceGrpcClient.getGymPlans()) {
+            for (var plan : packageDirectory.gymPlans()) {
                 orderPlanNames.put(plan.getPackageId(), plan.getName());
             }
         } catch (Exception e) {
@@ -2354,7 +2263,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             }
         }
         for (Map.Entry<Long, String> plan : orderPlanNames.entrySet()) {
-            if (getPackageRank(plan.getValue()) == rank) {
+            if (az.fitnest.catalog.util.MembershipTier.rankOf(plan.getValue()) == rank) {
                 return plan.getKey();
             }
         }
@@ -2533,24 +2442,9 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .distinct()
                 .toList();
 
-        List<Long> uncachedPackageIds = allPackageIds.stream()
-                .filter(id -> !packageInfoCache.asMap().containsKey(id))
-                .toList();
-        if (!uncachedPackageIds.isEmpty()) {
-            try {
-                List<az.fitnest.order.grpc.PackageNameInfo> newInfos =
-                        orderServiceGrpcClient.getPackageNamesByIds(uncachedPackageIds);
-                for (var info : newInfos) {
-                    packageInfoCache.asMap().put(info.getPackageId(), info);
-                }
-            } catch (Exception ignored) {
-                // Keep going with cached names; the plan id is still returned.
-            }
-        }
+        Map<Long, az.fitnest.order.grpc.PackageNameInfo> knownPackages4 = packageDirectory.knownInfosByIds(allPackageIds);
 
-        Map<Long, az.fitnest.order.grpc.PackageNameInfo> packageMap = allPackageIds.stream()
-                .filter(packageInfoCache.asMap()::containsKey)
-                .collect(Collectors.toMap(id -> id, packageInfoCache.asMap()::get));
+        Map<Long, az.fitnest.order.grpc.PackageNameInfo> packageMap = knownPackages4;
         Map<String, String> translationLookup = fetchTranslationsInBulk(gyms, userLanguage);
         Map<Long, java.util.Set<Long>> offeredByGym = membershipPolicyV4Service.offeredPackageIdsByGym(
                 gyms.stream().map(Gym::getId).toList());
@@ -3122,8 +3016,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                         .filter(java.util.Objects::nonNull)
                         .toList();
 
-                List<az.fitnest.order.grpc.PackageNameInfo> packageInfos = orderServiceGrpcClient
-                        .getPackageNamesByIds(packageIds);
+                List<az.fitnest.order.grpc.PackageNameInfo> packageInfos = List.copyOf(packageDirectory.infosByIds(packageIds).values());
                 java.util.Map<Long, az.fitnest.order.grpc.PackageNameInfo> idToInfo = packageInfos.stream()
                         .collect(java.util.stream.Collectors.toMap(
                                 az.fitnest.order.grpc.PackageNameInfo::getPackageId,
