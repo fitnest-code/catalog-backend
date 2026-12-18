@@ -131,7 +131,7 @@ public class AdminGymListService {
     }
 
     static String orderBy(String sort) {
-        return ORDER.getOrDefault(sort, ORDER.get("newest"));
+        return sort == null ? ORDER.get("newest") : ORDER.getOrDefault(sort, ORDER.get("newest")); // Map.of rejects null keys
     }
 
     /**
@@ -139,7 +139,7 @@ public class AdminGymListService {
      * names; categories come from one extra query for all returned gyms.
      */
     @Transactional(readOnly = true)
-    public List<AdminGymExportRow> export(String search, String status, String sort, Long onlyAdminUserId) {
+    public Export export(String search, String status, String sort, Long onlyAdminUserId) {
         Filter filter = filter(search, status, onlyAdminUserId);
         Query query = entityManager.createNativeQuery("""
                 SELECT g.id, g.name, g.city, g.rayon, g.address_text, g.status, o.owner_name, g.phone, g.email
@@ -148,10 +148,12 @@ public class AdminGymListService {
                 LIMIT :limit
                 """.formatted(from(filter.where()), orderBy(sort)));
         filter.params().forEach(query::setParameter);
-        query.setParameter("limit", EXPORT_LIMIT);
+        query.setParameter("limit", EXPORT_LIMIT + 1); // one extra row tells us the export was cut
         @SuppressWarnings("unchecked")
         List<Object[]> rows = query.getResultList();
-        if (rows.isEmpty()) return List.of();
+        if (rows.isEmpty()) return new Export(List.of(), false);
+        boolean truncated = rows.size() > EXPORT_LIMIT;
+        if (truncated) rows = rows.subList(0, EXPORT_LIMIT);
 
         Map<Long, List<String>> main = new HashMap<>();
         Map<Long, List<String>> sub = new HashMap<>();
@@ -170,11 +172,15 @@ public class AdminGymListService {
             (Boolean.TRUE.equals(l[2]) ? main : sub).computeIfAbsent(((Number) l[0]).longValue(), k -> new ArrayList<>())
                     .add((String) l[1]);
         }
-        return rows.stream().map(r -> {
+        return new Export(rows.stream().map(r -> {
             long id = ((Number) r[0]).longValue();
             return new AdminGymExportRow(id, (String) r[1], fullAddress(r), (String) r[6], (String) r[5],
                     (String) r[7], (String) r[8], main.getOrDefault(id, List.of()), sub.getOrDefault(id, List.of()));
-        }).toList();
+        }).toList(), truncated);
+    }
+
+    /** Export rows; truncated means more than {@link #EXPORT_LIMIT} gyms matched. */
+    public record Export(List<AdminGymExportRow> rows, boolean truncated) {
     }
 
     private static String from(List<String> where) {

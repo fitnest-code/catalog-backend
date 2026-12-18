@@ -4,9 +4,9 @@ import java.util.regex.Pattern;
 
 public final class PublicLandingMedia {
 
-    private static final Pattern FILE_ID = Pattern.compile("^[1-9][0-9]{0,31}$");
+    private static final Pattern FILE_ID = Pattern.compile("^[1-9][0-9]{0,18}$");
     private static final Pattern FILE_ID_IN_PATH = Pattern.compile(
-            "(?:/api/v1)?/(?:media/stream|public/landing/media)/([1-9][0-9]{0,31})(?:[/?].*)?$");
+            "(?:/api/v1)?/(?:media/stream|public/landing/media)/([1-9][0-9]{0,18})(?:[/?].*)?$");
 
     private PublicLandingMedia() {
     }

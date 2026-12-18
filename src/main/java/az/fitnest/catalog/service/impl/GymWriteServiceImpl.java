@@ -571,7 +571,7 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Transactional
     // Native deletes: CatalogCacheListener does not see them.
-    @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-detail", "gym-images", "home-eligible-gym-count", "gym-count-by-category", "gym-count-by-subscription", "landing-gyms", "landing-home-gyms", "landing-gym-detail", "landing-gym-filters", "landing-gyms-v2", "landing-gym-detail-v2", "landing-gym-logos", "landing-stats", "landing-media-public"}, allEntries = true)
+    @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-detail", "gym-images", "home-eligible-gym-count", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     public void deleteAllGyms() {
         List<String> filesToDelete = new ArrayList<>();
         try {
@@ -1007,7 +1007,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     }
 
     @Caching(evict = {
-            @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription", "landing-gyms", "landing-home-gyms", "landing-gym-detail", "landing-gym-filters", "landing-gyms-v2", "landing-gym-detail-v2", "landing-stats", "landing-media-public"}, allEntries = true)
+            @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     })
     public void createGymStep7(Long gymId, GymCreateStep7Request request) {
         Gym gym = gymRepository.findById(gymId).orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
@@ -1047,7 +1047,7 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Override
     @Caching(evict = {
-            @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription", "landing-gyms", "landing-home-gyms", "landing-gym-detail", "landing-gym-filters", "landing-gyms-v2", "landing-gym-detail-v2", "landing-stats", "landing-media-public"}, allEntries = true)
+            @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     })
     public Long createGymComplete(GymCreateCompleteRequest request, MultipartFile coverPhoto,
                                   List<MultipartFile> trainerPhotos, List<MultipartFile> roomPhotos,
@@ -1457,7 +1457,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription", "landing-gyms", "landing-home-gyms", "landing-gym-detail", "landing-gym-filters", "landing-gyms-v2", "landing-gym-detail-v2", "landing-stats", "landing-media-public"}, allEntries = true)
+    @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     public void toggleGymStatus(Long gymId, boolean enabled) {
         Gym gym = gymRepository.findById(gymId).orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
         GymStatus previous = gym.getStatus();

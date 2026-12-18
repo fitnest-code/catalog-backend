@@ -70,7 +70,17 @@ public class LandingCache {
      */
     @EventListener(ApplicationReadyEvent.class)
     public void warmUp() {
-        refreshStale();
+        // Blocks on lock(): the scheduled refresh may already hold it, and returning early would leave the pod ready with no snapshot.
+        slots.forEach((key, slot) -> {
+            slot.lock.lock();
+            try {
+                if (!isFresh(slot.entry)) {
+                    slot.entry = load(key, slot);
+                }
+            } finally {
+                slot.lock.unlock();
+            }
+        });
     }
 
     @Async

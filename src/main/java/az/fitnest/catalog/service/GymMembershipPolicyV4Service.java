@@ -101,14 +101,7 @@ public class GymMembershipPolicyV4Service {
         "home-eligible-gym-count",
         "main-page-gyms",
         "gym-listings",
-        "gym-count-by-subscription",
-        "landing-gyms",
-        "landing-home-gyms",
-        "landing-gym-detail",
-        "landing-gym-filters",
-        "landing-gyms-v2",
-        "landing-gym-detail-v2",
-        "landing-stats"
+        "gym-count-by-subscription"
       },
       allEntries = true)
   public GymMembershipPolicyV4 save(

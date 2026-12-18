@@ -26,13 +26,7 @@ public class TranslationServiceImpl implements TranslationService {
             "translations",
             "gym-detail",
             "main-page-gyms",
-            "gym-listings",
-            "landing-gyms",
-            "landing-home-gyms",
-            "landing-gym-detail",
-            "landing-gym-filters",
-            "landing-gyms-v2",
-            "landing-gym-detail-v2"
+            "gym-listings"
     };
 
     private final TranslationRepository translationRepository;

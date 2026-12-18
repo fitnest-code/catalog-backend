@@ -64,7 +64,8 @@ public class AdminGymsController {
         if (!platformAdmin && onlyAdminUserId == null) {
             return ResponseEntity.ok(List.of());
         }
-        return ResponseEntity.ok(gymListService.export(term(search), status, sort, onlyAdminUserId));
+        AdminGymListService.Export export = gymListService.export(term(search), status, sort, onlyAdminUserId);
+        return ResponseEntity.ok().header("X-Truncated", String.valueOf(export.truncated())).body(export.rows());
     }
 
     private static boolean isPlatformAdmin() {

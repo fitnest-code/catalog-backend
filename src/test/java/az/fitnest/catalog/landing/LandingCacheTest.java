@@ -76,4 +76,36 @@ class LandingCacheTest {
         cache.refreshStale();
         assertEquals(2, loads.get(), "not retried at once");
     }
+
+    @Test
+    void warmUpWaitsForAnInFlightLoadInsteadOfReturningWithoutASnapshot() throws Exception {
+        java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        cache.register("a", () -> {
+            started.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                throw new IllegalStateException(e);
+            }
+            return "ok";
+        });
+        Thread scheduled = new Thread(cache::refreshStale);
+        scheduled.start();
+        started.await();
+        Thread warm = new Thread(cache::warmUp);
+        warm.start();
+        Thread.sleep(100);
+        release.countDown();
+        warm.join(5000);
+        scheduled.join(5000);
+        assertEquals("ok", cache.get("a"));
+    }
+
+    @Test
+    void warmUpBuildsTheSnapshot() {
+        cache.register("a", () -> "ok");
+        cache.warmUp();
+        assertEquals("ok", cache.get("a"));
+    }
 }
