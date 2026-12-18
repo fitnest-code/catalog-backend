@@ -153,7 +153,7 @@ class LandingCatalogLoader {
             entries.add(new Entry<>(card.gymId(), card,
                     place(card.gymId(), card.coverImageUrl(), card.latitude(), card.longitude()),
                     card.city(), card.rayon(), card.categories().stream().map(LandingCategory::name).toList(),
-                    List.of(card.minEntryMembership()),
+                    card.accessMemberships(),
                     searchText(card.name(), card.location(), card.city(), card.rayon(), detail.description())));
         }
         // All districts of the capital, also those without a gym yet.
@@ -231,7 +231,8 @@ class LandingCatalogLoader {
                 within(address.getLongitude(), 180),
                 categories(gym, language, translations, media),
                 tiers.getFirst(),
-                tiers);
+                // Higher plans get in too; the raw list stays for the stats (gyms that sell Platinum).
+                LandingMembershipSupport.tiersFrom(tiers.getFirst()));
         return new LandingGymDetail(card, gallery, workHours(gym, language), textAndNote[0],
                 List.copyOf(amenities), clean(firstNonBlank(note, textAndNote[1]), 500));
     }

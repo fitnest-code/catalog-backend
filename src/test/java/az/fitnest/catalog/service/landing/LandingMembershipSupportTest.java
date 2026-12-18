@@ -48,4 +48,11 @@ class LandingMembershipSupportTest {
         assertNull(LandingMembershipSupport.normalizeTier("diamond"));
         assertNull(LandingMembershipSupport.normalizeTier(null));
     }
+
+    @Test
+    void tiersFrom_includesEveryHigherTier() {
+        assertEquals(List.of("bronze", "silver", "gold", "platinum"), LandingMembershipSupport.tiersFrom("bronze"));
+        assertEquals(List.of("gold", "platinum"), LandingMembershipSupport.tiersFrom("gold"));
+        assertEquals(List.of("platinum"), LandingMembershipSupport.tiersFrom("platinum"));
+    }
 }

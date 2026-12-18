@@ -13,6 +13,7 @@ import java.util.Objects;
 public final class LandingMembershipSupport {
 
     public static final String BRONZE = "bronze";
+    private static final List<String> TIERS = List.of(BRONZE, "silver", "gold", "platinum");
 
     private LandingMembershipSupport() {
     }
@@ -69,6 +70,15 @@ public final class LandingMembershipSupport {
                 .sorted(Comparator.comparingInt(LandingMembershipSupport::membershipRank))
                 .toList();
         return tiers.isEmpty() ? List.of(BRONZE) : tiers;
+    }
+
+    /**
+     * Tiers whose members can enter a gym whose lowest tier is {@code lowest}: that tier and every one above it,
+     * as entry follows the same rule (HomeGymRuleService: a plan admits every plan at or below its rank).
+     */
+    public static List<String> tiersFrom(String lowest) {
+        int rank = membershipRank(lowest);
+        return TIERS.stream().filter(tier -> membershipRank(tier) >= rank).toList();
     }
 
     /** Normalizes a filter param to a known tier, or null (= no filter) for anything else. */
