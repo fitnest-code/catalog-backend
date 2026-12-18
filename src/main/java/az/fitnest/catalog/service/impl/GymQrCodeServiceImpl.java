@@ -4,15 +4,10 @@ import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.repository.GymRepository;
 import az.fitnest.catalog.service.FileStorageService;
 import az.fitnest.catalog.util.ByteArrayMultipartFile;
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.client.j2se.MatrixToImageWriter;
-import com.google.zxing.common.BitMatrix;
-import com.google.zxing.qrcode.QRCodeWriter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-import java.io.ByteArrayOutputStream;
 import java.util.UUID;
 
 @Service
@@ -46,14 +41,7 @@ public class GymQrCodeServiceImpl implements az.fitnest.catalog.service.GymQrCod
         try {
             String secureToken = expectedToken;
 
-            QRCodeWriter qrCodeWriter = new QRCodeWriter();
-            BitMatrix bitMatrix = qrCodeWriter.encode(secureToken, BarcodeFormat.QR_CODE, 500, 500);
-
-            byte[] pngData;
-            try (ByteArrayOutputStream pngOutputStream = new ByteArrayOutputStream()) {
-                MatrixToImageWriter.writeToStream(bitMatrix, "PNG", pngOutputStream);
-                pngData = pngOutputStream.toByteArray();
-            }
+            byte[] pngData = az.fitnest.catalog.util.GymQrPng.of(gymId);
 
             String filename = "qr_" + UUID.randomUUID() + ".png";
             ByteArrayMultipartFile multipartFile = new ByteArrayMultipartFile(

@@ -1,7 +1,6 @@
 package az.fitnest.catalog.service.impl;
 
 import az.fitnest.catalog.client.OrderServiceGrpcClient;
-import az.fitnest.catalog.client.StorageGrpcClient;
 import az.fitnest.catalog.client.UserServiceGrpcClient;
 import az.fitnest.catalog.dto.PaginatedResponse;
 import az.fitnest.catalog.dto.response.*;
@@ -46,7 +45,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     private final ReservationRepository reservationRepository;
     private final OrderServiceGrpcClient orderServiceGrpcClient;
     private final UserServiceGrpcClient userServiceGrpcClient;
-    private final StorageGrpcClient storageGrpcClient;
     private final GymQrCodeService gymQrCodeService;
     private final MessageSource messageSource;
     private final az.fitnest.catalog.service.TranslationService translationService;
@@ -232,25 +230,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
 
         String qrCodeUrl = gym.getQrCodeUrl();
-        boolean needsRegenerate = false;
-
-        if (qrCodeUrl == null || qrCodeUrl.trim().isEmpty() || qrCodeUrl.contains("PENDING") || qrCodeUrl.contains("/qr") ||
-                gym.getQrCodeValue() == null || !gym.getQrCodeValue().equals(gymId.toString())) {
-            needsRegenerate = true;
-        } else {
-            try {
-                String fileId = qrCodeUrl;
-                if (qrCodeUrl.contains("/stream/")) {
-                    fileId = qrCodeUrl.substring(qrCodeUrl.lastIndexOf("/stream/") + 8);
-                } else if (qrCodeUrl.contains("/")) {
-                    fileId = qrCodeUrl.substring(qrCodeUrl.lastIndexOf("/") + 1);
-                }
-                storageGrpcClient.downloadFile(fileId, response -> {});
-            } catch (Exception e) {
-                needsRegenerate = true;
-            }
-        }
-
+        // The QR only encodes the gym id, so a stored file for this id never goes stale: no storage round trip per call.
+        boolean needsRegenerate = qrCodeUrl == null || qrCodeUrl.trim().isEmpty() || qrCodeUrl.contains("PENDING")
+                || qrCodeUrl.contains("/qr") || !gymId.toString().equals(gym.getQrCodeValue());
         if (needsRegenerate) {
             qrCodeUrl = gymQrCodeService.generateAndSaveQrCodeSync(gymId);
         }

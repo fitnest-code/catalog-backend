@@ -1,10 +1,7 @@
 package az.fitnest.catalog.controller;
 
 import az.fitnest.catalog.service.admin.AdminGymAccess;
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.WriterException;
-import com.google.zxing.client.j2se.MatrixToImageWriter;
-import com.google.zxing.qrcode.QRCodeWriter;
+import az.fitnest.catalog.util.GymQrPng;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -16,9 +13,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.time.Duration;
 
 /**
@@ -30,8 +24,6 @@ import java.time.Duration;
 @Tag(name = "Admin gym QR", description = "Admin panel: gym entrance QR code")
 public class AdminGymQrController {
 
-    static final int SIZE = 500;
-
     private final AdminGymAccess access;
 
     @Operation(summary = "Gym entrance QR code (PNG)")
@@ -42,18 +34,7 @@ public class AdminGymQrController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.maxAge(Duration.ofDays(1)).cachePrivate())
                 .contentType(MediaType.IMAGE_PNG)
-                .body(png(gymId));
+                .body(GymQrPng.of(gymId));
     }
 
-    static byte[] png(long gymId) {
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            MatrixToImageWriter.writeToStream(
-                    new QRCodeWriter().encode(Long.toString(gymId), BarcodeFormat.QR_CODE, SIZE, SIZE), "PNG", out);
-            return out.toByteArray();
-        } catch (WriterException e) {
-            throw new IllegalStateException("QR encoding failed for gym " + gymId, e);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-    }
 }

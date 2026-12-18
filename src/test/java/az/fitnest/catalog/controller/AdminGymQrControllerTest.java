@@ -16,9 +16,9 @@ class AdminGymQrControllerTest {
 
     @Test
     void thePngScansAsTheGymIdTheAppExpects() throws Exception {
-        BufferedImage image = ImageIO.read(new ByteArrayInputStream(AdminGymQrController.png(39)));
+        BufferedImage image = ImageIO.read(new ByteArrayInputStream(az.fitnest.catalog.util.GymQrPng.of(39)));
 
-        assertEquals(AdminGymQrController.SIZE, image.getWidth());
+        assertEquals(az.fitnest.catalog.util.GymQrPng.SIZE, image.getWidth());
         String scanned = new QRCodeReader()
                 .decode(new BinaryBitmap(new HybridBinarizer(new BufferedImageLuminanceSource(image))))
                 .getText();
