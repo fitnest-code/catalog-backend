@@ -31,17 +31,6 @@ public class OrderServiceGrpcClient {
     }
 
     @io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker(name = "orderService")
-    public List<az.fitnest.order.grpc.SubscriptionPackageInfo> getPlansByIds(List<Long> packageIds) {
-        az.fitnest.order.grpc.GetPlansByIdsRequest request = az.fitnest.order.grpc.GetPlansByIdsRequest.newBuilder()
-                .addAllPackageIds(packageIds)
-                .build();
-        az.fitnest.order.grpc.GetPlansByIdsResponse response = blockingStub
-                .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
-                .getPlansByIds(request);
-        return response.getPackagesList();
-    }
-
-    @io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker(name = "orderService")
     public void checkIn(Long userId, Long gymId, boolean consumeFrozen) {
         checkIn(userId, gymId, consumeFrozen, null, null, null, null, null, null, null, null, null);
     }

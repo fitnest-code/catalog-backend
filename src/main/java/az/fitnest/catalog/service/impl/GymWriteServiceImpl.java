@@ -26,7 +26,6 @@ import az.fitnest.catalog.dto.request.GymCreateStep7Request;
 import az.fitnest.catalog.dto.request.GymRequest;
 import az.fitnest.catalog.dto.request.GymSubscriptionBenefitsUpdateRequest;
 import az.fitnest.catalog.dto.request.SupportedServiceRequest;
-import az.fitnest.catalog.dto.response.CheckInResponse;
 import az.fitnest.catalog.dto.response.GeocodingResponse;
 import az.fitnest.catalog.dto.response.GymCreateStep1Response;
 import az.fitnest.catalog.dto.response.GymWorkHourResponse;
@@ -375,43 +374,6 @@ public class GymWriteServiceImpl implements GymWriteService {
             savedGymRepository.save(saved);
             return true;
         }
-    }
-
-    public CheckInResponse checkIn(Object principal, Long gymId) {
-        Long userId = UserContext.extractUserId(principal);
-        if (userId == null) throw new ForbiddenException("error.unauthorized", "UNAUTHORIZED");
-
-        Gym gym = gymRepository.findById(gymId)
-                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-
-        // Check if there is an active reservation at this gym today
-        List<Reservation> activeReservations = reservationRepository.findActiveReservationsForCheckIn(
-                userId, gymId, java.time.LocalDate.now(), java.time.LocalTime.now(),
-                java.util.List.of(az.fitnest.catalog.model.enums.ReservationStatus.APPROVED, az.fitnest.catalog.model.enums.ReservationStatus.PENDING)
-        );
-
-        boolean consumeFrozen = false;
-        Reservation targetReservation = null;
-        if (!activeReservations.isEmpty()) {
-            consumeFrozen = true;
-            targetReservation = activeReservations.get(0);
-        }
-
-        orderServiceGrpcClient.checkIn(userId, gymId, consumeFrozen);
-
-        if (targetReservation != null) {
-            targetReservation.setAttended(true);
-            if (targetReservation.getStatus() == az.fitnest.catalog.model.enums.ReservationStatus.PENDING) {
-                targetReservation.setStatus(az.fitnest.catalog.model.enums.ReservationStatus.APPROVED);
-                targetReservation.setApprovedAt(LocalDateTime.now());
-            }
-            reservationRepository.save(targetReservation);
-        }
-
-        String addressText = gym.getAddress() != null ? gym.getAddress().getAddressText() : null;
-        LocalDateTime now = LocalDateTime.now();
-
-        return new CheckInResponse(addressText, now.toLocalDate(), now.toLocalTime());
     }
 
     @CacheEvict(cacheNames = "gym-images", key = "#gymId")

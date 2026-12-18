@@ -6,9 +6,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public interface GymEntranceService {
-    GymEntranceResponse checkProximity(Double lat, Double lng, Long gymId);
     
-    boolean checkGymEntranceEligibilitySimple(Object principal);
     
     String getGymQrUrl(Long gymId);
     

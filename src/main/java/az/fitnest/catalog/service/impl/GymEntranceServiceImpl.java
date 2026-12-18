@@ -39,7 +39,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
 
     private final GymRepository gymRepository;
     private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
-    private final GymAdminRepository gymAdminRepository;
     private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
     private final az.fitnest.catalog.repository.CategoryRepository categoryRepository;
     private final ReservationRepository reservationRepository;
@@ -91,33 +90,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
 
     private Double calculateDistanceMeters(Double lat1, Double lng1, Double lat2, Double lng2) {
         return GeoDistance.distanceMeters(lat1, lng1, lat2, lng2);
-    }
-
-    private boolean isWithinWorkingHours(Gym gym, String gender) {
-        boolean noHours = (gym.getGeneralWorkHours() == null || gym.getGeneralWorkHours().isEmpty()) &&
-                (gym.getWorkHoursMan() == null || gym.getWorkHoursMan().isEmpty()) &&
-                (gym.getWorkHoursWoman() == null || gym.getWorkHoursWoman().isEmpty());
-
-        if (noHours) {
-            return true;
-        }
-
-        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Baku"));
-        java.time.DayOfWeek today = now.getDayOfWeek();
-        java.time.LocalTime currentTime = now.toLocalTime();
-
-        boolean allowedInGeneral = isTimeWithinSlots(gym.getGeneralWorkHours(), today, currentTime);
-        if (allowedInGeneral) {
-            return true;
-        }
-
-        if ("MALE".equalsIgnoreCase(gender)) {
-            return isTimeWithinSlots(gym.getWorkHoursMan(), today, currentTime);
-        } else if ("FEMALE".equalsIgnoreCase(gender)) {
-            return isTimeWithinSlots(gym.getWorkHoursWoman(), today, currentTime);
-        }
-
-        return false;
     }
 
     private boolean isTimeWithinSlots(java.util.Collection<GymWorkHour> slots, java.time.DayOfWeek today, java.time.LocalTime currentTime) {
@@ -181,46 +153,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 return null;
             }
         }
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public GymEntranceResponse checkProximity(Double lat, Double lng, Long gymId) {
-        Gym gym = gymRepository.findById(gymId)
-                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-        Address address = gym.getAddress();
-        Double distanceMeters = calculateDistanceMeters(lat, lng,
-                address == null ? null : address.getLatitude(),
-                address == null ? null : address.getLongitude());
-        if (distanceMeters == null || distanceMeters > GeoDistance.MAX_ENTRANCE_DISTANCE_METERS) {
-            return GymEntranceResponse.builder()
-                    .allowed(false)
-                    .build();
-        }
-        return GymEntranceResponse.builder()
-                .allowed(true)
-                .build();
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public boolean checkGymEntranceEligibilitySimple(Object principal) {
-        Long userId = UserContext.extractUserId(principal);
-        if (userId == null) {
-            throw new IllegalArgumentException("error.unauthorized");
-        }
-        az.fitnest.order.grpc.ActiveSubscriptionResponse subResp;
-        try {
-            subResp = orderServiceGrpcClient.getActiveSubscription(userId);
-        } catch (Exception e) {
-            throw new IllegalStateException("error.subscription_fetch_failed");
-        }
-        String status = subResp.getSubscriptionStatus();
-        if (!az.fitnest.catalog.util.SubscriptionStatusRule.canEnterGym(status)) {
-            return false;
-        }
-        int visitLimitRemaining = subResp.getRemainingLimit();
-        return visitLimitRemaining > 0 || subResp.getHomeGymMode();
     }
 
     @Override

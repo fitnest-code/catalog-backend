@@ -63,28 +63,22 @@ import java.util.stream.Collectors;
 @lombok.extern.slf4j.Slf4j
 public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadService {
     private final GymRepository gymRepository;
-    private final GymDescriptionRepository gymDescriptionRepository;
     private final az.fitnest.catalog.repository.SavedGymRepository savedGymRepository;
     private final GymImageRepository gymImageRepository;
     private final TrainerRepository trainerRepository;
     private final ReviewRepository reviewRepository;
     private final TrainerReservationDateRepository trainerReservationDateRepository;
     private final ReservationRepository reservationRepository;
-    private final OrderServiceGrpcClient orderServiceGrpcClient;
     private final UserServiceGrpcClient userServiceGrpcClient;
     private final org.springframework.context.MessageSource messageSource;
     private final CategoryRepository categoryRepository;
     private final TranslationService translationService;
     private final TranslationRepository translationRepository;
-    private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
     private final az.fitnest.catalog.repository.SupportedServiceRepository supportedServiceRepository;
     private final az.fitnest.catalog.repository.GymAdminRepository gymAdminRepository;
     private final az.fitnest.catalog.service.PackageDirectory packageDirectory;
     private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
-    private final az.fitnest.catalog.service.GymQrCodeService gymQrCodeService;
-    private final az.fitnest.catalog.client.StorageGrpcClient storageGrpcClient;
     private final java.util.concurrent.Executor taskExecutor;
-    private final az.fitnest.catalog.service.GymEntranceService gymEntranceService;
     private final GymDetailV3Service gymDetailV3Service;
     private final az.fitnest.catalog.service.homegym.HomeGymRuleService homeGymRuleService;
     // Used only by getGymDetailV4 to resolve packageIds / prices for home-eligible tiers that have no
@@ -402,77 +396,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     }
 
     @Transactional(readOnly = true)
-    public boolean isReservationEnabled(Long gymId) {
-        return gymRepository.findById(gymId)
-                .map(gym -> Boolean.TRUE.equals(gym.getIsReservationEnabled()))
-                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-    }
-
-    @Transactional(readOnly = true)
-    public Map<String, Object> getReservationRules(Long gymId) {
-        if (!gymRepository.existsById(gymId)) {
-            throw new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found");
-        }
-        return Map.of(
-                "cancellation_policy", List.of(
-                        "Free cancellation is possible up to 24 hours before the lesson starts",
-                        "Cancellation within 24 hours will result in the loss of the session",
-                        "In case of no-show, the full amount will be charged"),
-                "studio_rules", List.of(
-                        "Please arrive at least 10 minutes before the lesson",
-                        "Bring your own mat or rent one from the studio",
-                        "Wear comfortable sportswear",
-                        "Drink water before and after the lesson"),
-                "availability", List.of(
-                        "Some classes may require confirmation from the studio",
-                        "You will receive a confirmation email within 2 hours",
-                        "For urgent bookings, please contact the studio directly"));
-    }
-
-    @Transactional(readOnly = true)
-    public List<GymNearbyResponse> getNearbyGyms(double lat, double lng, double radiusKm) {
-        double[] bbox = boundingBox(lat, lng, radiusKm);
-        List<Gym> candidates = gymRepository.findByAddressLatitudeBetweenAndAddressLongitudeBetween(bbox[0], bbox[1],
-                bbox[2], bbox[3]);
-        LocalDateTime newThreshold = LocalDateTime.now().minusMonths(1L);
-        Long currentUserId = az.fitnest.catalog.util.UserContext.getCurrentUserId();
-        String userLanguage = getUserLanguage(currentUserId);
-
-        return candidates.stream()
-                .filter(gym -> gym.getAddress() != null && gym.getAddress().getLatitude() != null
-                        && gym.getAddress().getLongitude() != null)
-                .map(gym -> {
-                    String localizedName = getLocalizedGymName(gym, userLanguage);
-                    double rawDistance = calculateDistanceRaw(lat, lng, gym.getAddress().getLatitude(),
-                            gym.getAddress().getLongitude());
-                    boolean isNew = gym.getCreatedDate() != null && gym.getCreatedDate().isAfter(newThreshold);
-                    return new Object() {
-                        GymNearbyResponse dto = GymNearbyResponse.builder()
-                                .gymId(gym.getId())
-                                .name(localizedName)
-                                .address(gym.getAddress() != null ? gym.getAddress().getAddressText() : null)
-                                .rating(gym.getRating())
-                                .isNew(isNew)
-                                .distanceKm(Math.round(rawDistance * 10.0) / 10.0)
-                                .build();
-                        double distance = rawDistance;
-                    };
-                })
-                .filter(wrapper -> wrapper.distance <= radiusKm)
-                .sorted(Comparator.comparingDouble(wrapper -> wrapper.distance))
-                .map(wrapper -> wrapper.dto)
-                .toList();
-    }
-
-    @Transactional(readOnly = true)
-    @Cacheable(value = "main-page-gyms",
-            key = "{#userId, #page, #pageSize, #userLat, #userLng, T(az.fitnest.catalog.util.UserContext).getUserLanguage()}")
-    public PaginatedResponse<GymMainPageResponse> getClosestGyms(Long userId, int page, int pageSize, Double userLat,
-            Double userLng) {
-        return getGyms(userId, null, "CLOSEST", null, null, page, pageSize, userLat, userLng, "desc");
-    }
-
-    @Transactional(readOnly = true)
     @Cacheable(
         value = "gym-listings",
         // Per user for every type: each item carries this user's saved flag.
@@ -714,11 +637,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .build();
     }
 
-    @Transactional(readOnly = true)
-    public List<AdminQrScanHistoryResponse> getUserQrScanHistoryAdmin(Long userId, String query, String sort) {
-        return gymEntranceService.getUserQrScanHistoryAdmin(userId, query, sort);
-    }
-
     private PaginatedResponse<GymMainPageResponse> manualPaginate(List<Gym> candidates, Long userId, Double lat,
                                                                   Double lng, int page, int pageSize, String q, Long categoryId, String userLanguage) {
         List<Gym> filtered = candidates.stream()
@@ -927,21 +845,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     }
 
     @Transactional(readOnly = true)
-    public boolean gymSupportsPlan(Long gymId, Long planId) {
-        Gym gym = gymRepository.findById(gymId)
-                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-        return orderServiceGrpcClient.checkPackageExists(planId);
-    }
-
-    public GymEntranceResponse checkProximity(Double lat, Double lng, Long gymId) {
-        return gymEntranceService.checkProximity(lat, lng, gymId);
-    }
-
-    public boolean checkGymEntranceEligibilitySimple(Object principal) {
-        return gymEntranceService.checkGymEntranceEligibilitySimple(principal);
-    }
-
-    @Transactional(readOnly = true)
     public GymCountResponse getGymCount(String type, Long subscriptionId, Long categoryId) {
         java.time.LocalDateTime newThreshold = null;
         if (type != null && type.equalsIgnoreCase("new")) {
@@ -1074,50 +977,13 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         return PageRequest.of(safePage, safeSize, sort);
     }
 
-    private double[] boundingBox(double lat, double lng, double radiusKm) {
-        double radiusRatio = radiusKm / 6371.0;
-        double minLat = lat - Math.toDegrees(radiusRatio);
-        double maxLat = lat + Math.toDegrees(radiusRatio);
-        double deltaLng = Math.toDegrees(Math.asin(Math.sin(radiusRatio) / Math.cos(Math.toRadians(lat))));
-        return new double[] { minLat, maxLat, lng - deltaLng, lng + deltaLng };
-    }
-
-    public double calculateDistanceRaw(double lat1, double lng1, double lat2, double lng2) {
+    private double calculateDistanceRaw(double lat1, double lng1, double lat2, double lng2) {
         double latDistance = Math.toRadians(lat2 - lat1);
         double lonDistance = Math.toRadians(lng2 - lng1);
         double a = Math.sin(latDistance / 2.0) * Math.sin(latDistance / 2.0) +
                 Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
                         Math.sin(lonDistance / 2.0) * Math.sin(lonDistance / 2.0);
         return 6371.0 * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
-    }
-
-    @Transactional
-    public String getGymQrUrl(Long gymId) {
-        return gymEntranceService.getGymQrUrl(gymId);
-    }
-
-    @Transactional
-    public GymEntranceScanResponse scanGymQrEntrance(Object principal, String qrCodeValue, Double lat, Double lng,
-            String userAgent, String confirmation, String confirmationToken, String qrScanId) {
-        return gymEntranceService.scanGymQrEntrance(principal, qrCodeValue, lat, lng, userAgent,
-                confirmation, confirmationToken, qrScanId);
-    }
-
-    @Transactional(readOnly = true)
-    public List<GymEntranceHistoryAdminResponse> getGymEntranceHistory(Long gymId) {
-        return gymEntranceService.getGymEntranceHistory(gymId);
-    }
-
-    @Transactional(readOnly = true)
-    public az.fitnest.catalog.dto.response.GymAnalyticsResponse getGymAnalytics(Long gymId,
-            java.time.LocalDateTime startDate, java.time.LocalDateTime endDate, String statusFilter, String sort,
-            int page, int pageSize) {
-        return gymEntranceService.getGymAnalytics(gymId, startDate, endDate, statusFilter, sort, page, pageSize);
-    }
-
-    @Transactional(readOnly = true)
-    public GymEntranceEligibilityResponse checkGymEntranceEligibility(Object principal) {
-        return gymEntranceService.checkGymEntranceEligibility(principal);
     }
 
     @Transactional(readOnly = true)

@@ -277,24 +277,6 @@ public class ReservationQueryServiceImpl implements az.fitnest.catalog.service.R
     }
 
     @Transactional(readOnly = true)
-    public List<Trainer> getTrainers(Long gymId, Long classTypeId, LocalDate date) {
-        List<TrainerReservationDate> sessions = sessionRepository.findByGymIdAndClassTypeIdAndDate(gymId, classTypeId, date);
-
-        return sessions.stream()
-                .filter(s -> s.getStatus() != az.fitnest.catalog.model.enums.SessionStatus.CANCELLED)
-                .map(TrainerReservationDate::getTrainer)
-                .distinct()
-                .collect(Collectors.toList());
-    }
-
-    @Transactional(readOnly = true)
-    public List<TrainerReservationDate> getSessions(Long gymId, Long classTypeId, Long trainerId, LocalDate date) {
-        return sessionRepository.findByGymIdAndClassTypeIdAndTrainerIdAndDate(gymId, classTypeId, trainerId, date).stream()
-                .filter(s -> s.getStatus() != az.fitnest.catalog.model.enums.SessionStatus.CANCELLED)
-                .collect(Collectors.toList());
-    }
-
-    @Transactional(readOnly = true)
     public ReservationRuleResponse getRules(Long gymId, Long categoryId, Long lessonId) {
         List<ReservationRule> rules = new ArrayList<>();
         if (categoryId != null && lessonId != null) {
@@ -337,54 +319,6 @@ public class ReservationQueryServiceImpl implements az.fitnest.catalog.service.R
         return result.stream()
                 .map(this::mapToResponse)
                 .collect(Collectors.toList());
-    }
-
-    @Transactional(readOnly = true)
-    public ReservationDetailResponse getReservationDetail(Long id, Long userId) {
-        Reservation reservation = reservationRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
-
-        if (!reservation.getUserId().equals(userId)) {
-            throw new IllegalArgumentException("ACCESS_DENIED");
-        }
-
-        return ReservationDetailResponse.builder()
-                .id(reservation.getId())
-                .gymId(reservation.getGym().getId())
-                .gymName(reservation.getGym().getName())
-                .trainerId(reservation.getTrainer() != null ? reservation.getTrainer().getId() : null)
-                .trainerName(reservation.getTrainer() != null ? reservation.getTrainer().getFirstName() + " " + reservation.getTrainer().getLastName() : null)
-                .classType(reservation.getClassType() != null ? reservation.getClassType().getName() : reservation.getLessonType())
-                .categoryName(reservation.getCategory() != null ? reservation.getCategory().getName() : null)
-                .date(reservation.getReservationDate().getDate())
-                .fromHour(reservation.getReservationDate().getStartTime())
-                .toHour(reservation.getReservationDate().getEndTime())
-                .status(reservation.getStatus())
-                .createdAt(reservation.getCreatedDate())
-                .approvedAt(reservation.getApprovedAt())
-                .cancelledAt(reservation.getCancelledAt())
-                .cancelReasonCode(reservation.getCancelReasonCode())
-                .cancelReasonText(reservation.getCancelReasonText())
-                .cancelAdditionalNote(reservation.getCancelAdditionalNote())
-                .build();
-    }
-
-    @Transactional(readOnly = true)
-    public ReservationWidgetResponse getReservationWidget(Long userId) {
-        List<ReservationStatus> activeStatuses = List.of(ReservationStatus.PENDING, ReservationStatus.APPROVED);
-        LocalDateTime now = LocalDateTime.now(clock);
-        List<ReservationResponse> active = reservationRepository.findByUserId(userId, PageRequest.of(0, 50, Sort.by("reservationDate.date").ascending()))
-                .stream()
-                .filter(r -> activeStatuses.contains(r.getStatus()))
-                .map(this::mapToResponse)
-                .filter(r -> {
-                    LocalDateTime resDateTime = LocalDateTime.of(r.getDate(), r.getFromHour());
-                    return !resDateTime.isBefore(now);
-                })
-                .limit(2)
-                .collect(Collectors.toList());
-
-        return new ReservationWidgetResponse(active);
     }
 
     @Transactional(readOnly = true)
@@ -434,81 +368,6 @@ public class ReservationQueryServiceImpl implements az.fitnest.catalog.service.R
                 .trainerName(trainerName)
                 .classType(classTypeName)
                 .htmlContent(htmlContent)
-                .build();
-    }
-
-    @Transactional(readOnly = true)
-    public TrainerDailyAvailabilityResponse getTrainerDailyAvailability(Long gymId, Long trainerId, LocalDate date) {
-        Gym gym = gymRepository.findById(gymId)
-                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-
-        if (!Boolean.TRUE.equals(gym.getIsReservationEnabled())) {
-            throw new BadRequestException("GYM_RESERVATION_DISABLED", "error.gym_reservation_disabled");
-        }
-
-        Trainer trainer = trainerRepository.findById(trainerId)
-                .orElseThrow(() -> new ResourceNotFoundException("TRAINER_NOT_FOUND", "error.trainer_not_found"));
-
-        if (!trainer.getGymId().equals(gymId)) {
-            throw new BadRequestException("TRAINER_NOT_IN_GYM", "error.trainer_not_in_gym");
-        }
-
-        List<TrainerReservationDate> slots = sessionRepository.findByTrainerIdAndDate(trainerId, date).stream()
-                .filter(slot -> slot.getStatus() != az.fitnest.catalog.model.enums.SessionStatus.CANCELLED)
-                .collect(Collectors.toList());
-
-        LocalDateTime now = LocalDateTime.now(clock);
-
-        List<GymReservationDetailsResponse.TimeSlotDto> timeSlots = slots.stream()
-                .filter(slot -> !LocalDateTime.of(slot.getDate(), slot.getStartTime()).isBefore(now))
-                .sorted(Comparator.comparing(TrainerReservationDate::getStartTime))
-                .map(slot -> {
-                    int booked = reservationRepository.countByReservationDateId(slot.getId());
-                    return GymReservationDetailsResponse.TimeSlotDto.builder()
-                            .slotId(slot.getId())
-                            .startTime(slot.getStartTime())
-                            .endTime(slot.getEndTime())
-                            .totalSpaces(slot.getEmptySpaces())
-                            .bookedSpaces(booked)
-                            .availableSpaces(Math.max(0, slot.getEmptySpaces() - booked))
-                            .build();
-                })
-                .filter(dto -> dto.getAvailableSpaces() > 0)
-                .collect(Collectors.toList());
-
-        return TrainerDailyAvailabilityResponse.builder()
-                .trainerId(trainerId)
-                .date(date)
-                .timeSlots(timeSlots)
-                .build();
-    }
-
-    @Transactional(readOnly = true)
-    public GymReservationDetailsResponse getReservationDetails(Long gymId) {
-        Gym gym = gymRepository.findById(gymId)
-                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-
-        List<String> lessonTypes = gym.getAvailableLessonTypes().stream()
-                .map(LessonType::getName)
-                .collect(Collectors.toList());
-
-        List<Trainer> trainers = gym.getTrainers() != null ? new ArrayList<>(gym.getTrainers()) : List.of();
-
-        List<GymReservationDetailsResponse.TrainerAvailabilityDto> trainerDtos = trainers.stream()
-                .map(trainer -> GymReservationDetailsResponse.TrainerAvailabilityDto.builder()
-                        .trainerId(trainer.getId())
-                        .trainerName(trainer.getName())
-                        .trainerSurname(trainer.getSurname())
-                        .profileImageUrl(trainer.getProfileImageUrl())
-                        .reservationEnabled(true)
-                        .build())
-                .collect(Collectors.toList());
-
-        return GymReservationDetailsResponse.builder()
-                .gymId(gymId)
-                .reservationEnabled(Boolean.TRUE.equals(gym.getIsReservationEnabled()))
-                .lessonTypes(lessonTypes)
-                .trainers(trainerDtos)
                 .build();
     }
 

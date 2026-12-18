@@ -258,8 +258,8 @@ class GymMembershipPolicyV4ServiceTest {
 
   @Test
   void proximityDistanceHasMeterUnits() {
-    assertEquals(0, GymEntranceV4Service.distanceMeters(40.4, 49.8, 40.4, 49.8), 0.001);
-    assertTrue(GymEntranceV4Service.distanceMeters(40.4, 49.8, 40.41, 49.8) > 1000);
+    assertEquals(0, az.fitnest.catalog.util.GeoDistance.haversineMeters(40.4, 49.8, 40.4, 49.8), 0.001);
+    assertTrue(az.fitnest.catalog.util.GeoDistance.haversineMeters(40.4, 49.8, 40.41, 49.8) > 1000);
   }
 
   GymMembershipPolicyV4Service serviceFor(List<TimeRule> rules, LocalTime workStart)

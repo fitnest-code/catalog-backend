@@ -51,7 +51,6 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/stores/admin/**").hasRole("ADMIN")
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/actuator/**", "/health/**").permitAll()
-                        .requestMatchers("/api/v1/media/stream/**").permitAll()
                         .requestMatchers("/api/v1/public/**").permitAll()
                         .requestMatchers("/api/v2/public/**").permitAll()
                         .requestMatchers("/landing/v1/**").permitAll()
