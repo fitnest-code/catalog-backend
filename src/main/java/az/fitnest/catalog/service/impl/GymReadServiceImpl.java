@@ -96,9 +96,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     }
 
     public List<az.fitnest.catalog.dto.response.SupportedServiceResponse> getAllSupportedServices(Long gymId) {
-        List<az.fitnest.catalog.model.entity.SupportedService> services = gymId == null
-                ? supportedServiceRepository.findAllByGymIdIsNull()
-                : supportedServiceRepository.findAllByGymId(gymId);
+        // Services are shared by all gyms; gymId is kept for old callers and returns the same list.
+        List<az.fitnest.catalog.model.entity.SupportedService> services = supportedServiceRepository.findAllByGymIdIsNull();
         String userLanguage = resolveUserLanguage();
         return services.stream()
                 .map(s -> {

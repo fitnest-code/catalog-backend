@@ -923,23 +923,20 @@ public class GymWriteServiceImpl implements GymWriteService {
                     SupportedService service = nameToService.get(trimmedName.toLowerCase());
                     if (service == null) {
                         Optional<SupportedService> existingOpt = supportedServiceRepository
-                                .findByNameIgnoreCaseAndGymId(trimmedName, gymId);
+                                .findByNameIgnoreCaseAndGymId(trimmedName, null); // services are shared by all gyms
 
                         if (existingOpt.isPresent()) {
                             service = existingOpt.get();
-                            if (iconUrl != null) {
-                                if (service.getIconUrl() != null) {
-                                    fileStorageService.deleteFilesAfterCommit(
-                                            List.of(service.getIconUrl())
-                                    );
-                                }
+                            // Shared row: a gym's upload fills a missing icon but never replaces another gym's choice.
+                            if (iconUrl != null && service.getIconUrl() == null) {
                                 service.setIconUrl(iconUrl);
                                 service = supportedServiceRepository.save(service);
+                            } else if (iconUrl != null) {
+                                fileStorageService.deleteFilesAfterCommit(List.of(iconUrl));
                             }
                         } else {
                             service = new SupportedService();
                             service.setName(trimmedName);
-                            service.setGymId(gymId);
                             if (iconUrl != null) {
                                 service.setIconUrl(iconUrl);
                             }
@@ -1350,12 +1347,12 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Transactional
     public SupportedServiceResponse createSupportedService(SupportedServiceRequest request, MultipartFile icon) {
-        if (supportedServiceRepository.findByNameIgnoreCaseAndGymId(request.name(), request.gymId()).isPresent()) {
+        // Services are shared by all gyms (gymId in the request is ignored), one row per name.
+        if (supportedServiceRepository.findByNameIgnoreCaseAndGymId(request.name().trim(), null).isPresent()) {
             throw new BadRequestException("SERVICE_ALREADY_EXISTS", "error.service_already_exists");
         }
         SupportedService service = new SupportedService();
-        service.setName(request.name());
-        service.setGymId(request.gymId());
+        service.setName(request.name().trim());
 
         if (icon != null && !icon.isEmpty()) {
             MultipartFile validated = fileStorageService.validateAndWrapImage(icon);
@@ -2646,23 +2643,20 @@ public class GymWriteServiceImpl implements GymWriteService {
                     SupportedService service = nameToService.get(trimmedName.toLowerCase());
                     if (service == null) {
                         Optional<SupportedService> existingOpt = supportedServiceRepository
-                                .findByNameIgnoreCaseAndGymId(trimmedName, gymId);
+                                .findByNameIgnoreCaseAndGymId(trimmedName, null); // services are shared by all gyms
 
                         if (existingOpt.isPresent()) {
                             service = existingOpt.get();
-                            if (iconUrl != null) {
-                                if (service.getIconUrl() != null) {
-                                    fileStorageService.deleteFilesAfterCommit(
-                                            List.of(service.getIconUrl())
-                                    );
-                                }
+                            // Shared row: a gym's upload fills a missing icon but never replaces another gym's choice.
+                            if (iconUrl != null && service.getIconUrl() == null) {
                                 service.setIconUrl(iconUrl);
                                 service = supportedServiceRepository.save(service);
+                            } else if (iconUrl != null) {
+                                fileStorageService.deleteFilesAfterCommit(List.of(iconUrl));
                             }
                         } else {
                             service = new SupportedService();
                             service.setName(trimmedName);
-                            service.setGymId(gymId);
                             if (iconUrl != null) {
                                 service.setIconUrl(iconUrl);
                             }

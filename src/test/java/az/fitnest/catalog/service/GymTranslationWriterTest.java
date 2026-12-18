@@ -64,10 +64,10 @@ class GymTranslationWriterTest {
     }
 
     @Test
-    void savesCustomServiceNamesOnlyForGymSpecificServices() {
-        SupportedService custom = SupportedService.builder().gymId(42L).name("  Massage  ").build();
+    void savesCustomServiceNamesOnTheSharedServiceOfThatName() {
+        SupportedService custom = SupportedService.builder().name("  Massage  ").build();
         custom.setId(11L);
-        when(supportedServiceRepository.findAllByGymId(42L)).thenReturn(List.of(custom));
+        when(supportedServiceRepository.findAllByGymIdIsNull()).thenReturn(List.of(custom));
 
         writer.saveCustomServiceNames(42L, List.of(
                 new LocalizedServiceNameRequest("Massage", "Massage EN", "Массаж"),
@@ -109,11 +109,11 @@ class GymTranslationWriterTest {
 
     @Test
     void duplicateServiceNamesAreWrittenOnlyOnceAndNullNamedServicesAreIgnored() {
-        SupportedService sauna = SupportedService.builder().gymId(7L).name("Sauna").build();
+        SupportedService sauna = SupportedService.builder().name("Sauna").build();
         sauna.setId(12L);
-        SupportedService broken = SupportedService.builder().gymId(7L).name(null).build();
+        SupportedService broken = SupportedService.builder().name(null).build();
         broken.setId(13L);
-        when(supportedServiceRepository.findAllByGymId(7L)).thenReturn(List.of(sauna, broken));
+        when(supportedServiceRepository.findAllByGymIdIsNull()).thenReturn(List.of(sauna, broken));
 
         writer.saveCustomServiceNames(7L, List.of(
                 new LocalizedServiceNameRequest("Sauna", "Sauna EN", "Сауна"),

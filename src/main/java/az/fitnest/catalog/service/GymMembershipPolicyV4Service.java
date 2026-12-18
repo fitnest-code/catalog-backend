@@ -247,7 +247,7 @@ public class GymMembershipPolicyV4Service {
     }
   }
 
-  /** Resolve admin category labels to gym-scoped supported_services (create when missing). */
+  /** Resolve admin category labels to the shared supported_services row of that name (create when missing). */
   private Set<SupportedService> resolveCategoryServices(Long gymId, List<String> categories) {
     if (categories == null || categories.isEmpty()) {
       return new HashSet<>();
@@ -258,11 +258,8 @@ public class GymMembershipPolicyV4Service {
       String name = raw.trim();
       SupportedService service =
           supportedServices
-              .findByNameIgnoreCaseAndGymId(name, gymId)
-              .orElseGet(
-                  () ->
-                      supportedServices.save(
-                          SupportedService.builder().name(name).gymId(gymId).build()));
+              .findByNameIgnoreCaseAndGymId(name, null)
+              .orElseGet(() -> supportedServices.save(SupportedService.builder().name(name).build()));
       out.add(service);
     }
     return out;
