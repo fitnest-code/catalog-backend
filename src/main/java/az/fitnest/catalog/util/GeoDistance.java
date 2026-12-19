@@ -6,7 +6,7 @@ public final class GeoDistance {
     private static final double EARTH_RADIUS_M = 6_371_000.0;
 
     /** Maximum allowed distance between user and gym for QR entrance check-in. */
-    public static final double MAX_ENTRANCE_DISTANCE_METERS = 50.0;
+    public static final double MAX_ENTRANCE_DISTANCE_METERS = 200.0; // indoor GPS often drifts past 50 m (product decision 2026-12-19)
 
     private GeoDistance() {
     }
