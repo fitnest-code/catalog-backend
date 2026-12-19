@@ -30,7 +30,12 @@ public interface TrainerRepository
             + "translate(lower(coalesce(t.first_name,'') || ' ' || coalesce(t.last_name,'')), '" + SearchText.SQL_FROM + "', '" + SearchText.SQL_TO + "') LIKE :pat ESCAPE '\\' "
             + "OR translate(lower(t.email), '" + SearchText.SQL_FROM + "', '" + SearchText.SQL_TO + "') LIKE :pat ESCAPE '\\' "
             + "OR regexp_replace(coalesce(t.phone,''), '\\D', '', 'g') LIKE :phonePat "
-            + "OR CAST(t.id AS text) = :idText)";
+            + "OR CAST(t.id AS text) = :idText "
+            + "OR EXISTS (SELECT 1 FROM trainer_enabled_lessons l JOIN lesson_types lt ON lt.id = l.lesson_type_id WHERE l.trainer_id = t.id AND "
+            + "translate(lower(lt.name), '" + SearchText.SQL_FROM + "', '" + SearchText.SQL_TO + "') LIKE :pat ESCAPE '\\') "
+            + "OR EXISTS (SELECT 1 FROM trainer_enabled_lessons l JOIN category_lesson_types cl ON cl.lesson_type_id = l.lesson_type_id "
+            + "JOIN categories c ON c.id = cl.category_id WHERE l.trainer_id = t.id AND "
+            + "translate(lower(c.name), '" + SearchText.SQL_FROM + "', '" + SearchText.SQL_TO + "') LIKE :pat ESCAPE '\\'))";
 
     /** Search within one gym. :pat folded LIKE pattern; :phonePat digits LIKE ('!' = off); :idText exact id ('-' = off). */
     @Query(value = "SELECT t.* " + SEARCH_WHERE + " ORDER BY t.id ASC", countQuery = "SELECT count(*) " + SEARCH_WHERE, nativeQuery = true)
@@ -38,4 +43,9 @@ public interface TrainerRepository
 
     @Query(value = "SELECT t.* " + SEARCH_WHERE + " ORDER BY t.id DESC", countQuery = "SELECT count(*) " + SEARCH_WHERE, nativeQuery = true)
     Page<Trainer> searchDesc(@Param("gymId") Long gymId, @Param("pat") String pat, @Param("phonePat") String phonePat, @Param("idText") String idText, Pageable pageable);
+
+    /** (trainer_id, lesson_type_id, category_id or null) for all trainers of a page in one query. */
+    @Query(value = "SELECT l.trainer_id, l.lesson_type_id, cl.category_id FROM trainer_enabled_lessons l "
+            + "LEFT JOIN category_lesson_types cl ON cl.lesson_type_id = l.lesson_type_id WHERE l.trainer_id IN (:ids)", nativeQuery = true)
+    java.util.List<Object[]> findLessonAndCategoryLinks(@Param("ids") java.util.Collection<Long> ids);
 }
