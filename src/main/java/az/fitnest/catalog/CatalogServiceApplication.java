@@ -11,7 +11,6 @@ import org.springframework.kafka.annotation.EnableKafka;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.security.core.context.SecurityContextHolder;
 
-import jakarta.annotation.PostConstruct;
 import java.util.TimeZone;
 
 @SpringBootApplication
@@ -24,11 +23,9 @@ import java.util.TimeZone;
 @EnableConfigurationProperties(ReservationBookingProperties.class)
 public class CatalogServiceApplication {
 
-    @PostConstruct
-    public void init() {
-        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Baku"));
-    }
     public static void main(String[] args) {
+        // before Spring: pgjdbc copies the JVM zone into every DB session (day grouping, timestamptz)
+        TimeZone.setDefault(TimeZone.getTimeZone("Asia/Baku"));
         try {
             SecurityContextHolder.setStrategyName(SecurityContextHolder.MODE_INHERITABLETHREADLOCAL);
         } catch (Throwable t) {
