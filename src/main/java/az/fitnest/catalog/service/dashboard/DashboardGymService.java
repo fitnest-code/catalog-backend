@@ -1,5 +1,7 @@
 package az.fitnest.catalog.service.dashboard;
 
+import az.fitnest.catalog.util.SqlValues;
+
 import az.fitnest.catalog.dto.dashboard.DashboardGymEntryRecord;
 import az.fitnest.catalog.dto.dashboard.DashboardGymObligationItem;
 import az.fitnest.catalog.dto.dashboard.DashboardGymObligationsResponse;
@@ -150,7 +152,7 @@ public class DashboardGymService {
     public List<DashboardGymEntryRecord> entriesOf(List<Long> userIds) {
         return userIds.isEmpty() ? List.of() : gymEntranceHistoryRepository.findEntriesOf(userIds).stream()
                 .map(row -> new DashboardGymEntryRecord(
-                        (Long) row[0], (LocalDateTime) row[1], ((Number) row[2]).doubleValue()))
+                        (Long) row[0], SqlValues.dateTime(row[1]), ((Number) row[2]).doubleValue()))
                 .toList();
     }
 

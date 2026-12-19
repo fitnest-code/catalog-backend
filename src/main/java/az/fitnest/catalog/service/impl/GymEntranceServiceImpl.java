@@ -1,5 +1,7 @@
 package az.fitnest.catalog.service.impl;
 
+import az.fitnest.catalog.util.SqlValues;
+
 import az.fitnest.catalog.client.OrderServiceGrpcClient;
 import az.fitnest.catalog.client.UserServiceGrpcClient;
 import az.fitnest.catalog.dto.PaginatedResponse;
@@ -706,13 +708,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     }
 
     @SuppressWarnings("unchecked")
-    /** Native-query timestamp column: Hibernate 6+ returns LocalDateTime, older drivers java.sql.Timestamp. */
-    static LocalDateTime toLocalDateTime(Object value) {
-        if (value instanceof LocalDateTime ldt) return ldt;
-        if (value instanceof java.sql.Timestamp ts) return ts.toLocalDateTime();
-        return null;
-    }
-
     private List<AdminQrScanHistoryResponse> queryQrHistory(Long userId, String query, String sort, Integer offset, Integer limit) {
         String order = switch (sort == null ? "" : sort) {
             case "gymName_asc" -> "lower(g.name) ASC, h.id DESC";
@@ -733,7 +728,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
         List<AdminQrScanHistoryResponse> out = new java.util.ArrayList<>();
         for (Object[] r : (List<Object[]>) q.getResultList()) {
-            LocalDateTime scan = toLocalDateTime(r[0]);
+            LocalDateTime scan = SqlValues.dateTime(r[0]);
             String status = (String) r[2];
             if ("ELIGIBLE".equalsIgnoreCase(status)) status = "Uğurlu";
             else if ("UNSUCCESSFUL".equalsIgnoreCase(status)) status = "Uğursuz";

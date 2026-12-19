@@ -1,5 +1,7 @@
 package az.fitnest.catalog.service.admin;
 
+import az.fitnest.catalog.util.SqlValues;
+
 import az.fitnest.catalog.client.CachedUser;
 import az.fitnest.catalog.client.UserSearchClient;
 import az.fitnest.catalog.client.UserServiceGrpcClient;
@@ -17,7 +19,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -25,7 +26,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 
 /** Admin panel gym entries: SQL-paged table, export and totals/trends (no per-row loading, one batch user lookup). */
 @Service
@@ -163,7 +163,7 @@ public class AdminGymEntryService {
         @SuppressWarnings("unchecked")
         List<Object[]> days = tq.getResultList();
         Map<LocalDate, Object[]> byDay = new HashMap<>();
-        for (Object[] d : days) byDay.put(toDate(d[0]), d);
+        for (Object[] d : days) byDay.put(SqlValues.date(d[0]), d);
         List<Double> tp = new ArrayList<>(), ts = new ArrayList<>(), tfail = new ArrayList<>();
         for (LocalDate d = w[0]; !d.isAfter(w[1]); d = d.plusDays(1)) {
             Object[] row = byDay.get(d);
@@ -250,21 +250,12 @@ public class AdminGymEntryService {
             if (name == null || name.isEmpty()) name = "İstifadəçi #" + userId;
             return new GymEntryRow(((Number) r[0]).longValue(), userId, name,
                     u == null ? null : blankToNull(u.getMobile()), u == null ? null : blankToNull(u.getProfileImageUrl()),
-                    toDateTime(r[2]).toString(), (String) r[3], (String) r[4], ((Number) r[5]).doubleValue(), (String) r[6]);
+                    SqlValues.dateTime(r[2]).toString(), (String) r[3], (String) r[4], ((Number) r[5]).doubleValue(), (String) r[6]);
         }).toList();
     }
 
     private static String blankToNull(String s) {
         return s == null || s.isBlank() ? null : s;
-    }
-
-    private static LocalDate toDate(Object o) {
-        return o instanceof java.sql.Date d ? d.toLocalDate() : LocalDate.parse(Objects.toString(o));
-    }
-
-    private static LocalDateTime toDateTime(Object o) {
-        if (o instanceof java.sql.Timestamp t) return t.toLocalDateTime();
-        return (LocalDateTime) o;
     }
 
     private Gym gymFor(long gymId) {
