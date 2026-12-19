@@ -106,14 +106,15 @@ class HomeGymCatalogServiceTest {
     }
 
     @Test
-    void theSearchTermIsTrimmedAndBlankBecomesNull() {
+    void theSearchTermIsFoldedAndBlankBecomesNull() {
         when(gymRepository.findHomeGymIds(any(), isNull(), eq(ELIGIBLE), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
 
-        service.getGyms(USER_ID, SUBSCRIPTION_ID, "  FitZone  ", null, 1, 10, null, null);
+        service.getGyms(USER_ID, SUBSCRIPTION_ID, "  Şəki_Fİt%  ", null, 1, 10, null, null);
         service.getGyms(USER_ID, SUBSCRIPTION_ID, "   ", null, 1, 10, null, null);
 
-        verify(gymRepository).findHomeGymIds(eq("FitZone"), isNull(), eq(ELIGIBLE), any(Pageable.class));
+        // Case and Azerbaijani letters folded, LIKE wildcards escaped.
+        verify(gymRepository).findHomeGymIds(eq("%seki\\_fit\\%%"), isNull(), eq(ELIGIBLE), any(Pageable.class));
         verify(gymRepository).findHomeGymIds(isNull(), isNull(), eq(ELIGIBLE), any(Pageable.class));
     }
 
@@ -191,12 +192,12 @@ class HomeGymCatalogServiceTest {
 
     @Test
     void coordinatesSwitchTheQueryToTheClosestGyms() {
-        when(gymRepository.findClosestHomeGymIds(eq("FitZone"), isNull(), eq(ELIGIBLE), eq(40.0), eq(49.0),
+        when(gymRepository.findClosestHomeGymIds(eq("%fitzone%"), isNull(), eq(ELIGIBLE), eq(40.0), eq(49.0),
                 any(Pageable.class))).thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 10), 0));
 
         service.getGyms(USER_ID, SUBSCRIPTION_ID, "FitZone", null, 1, 10, 40.0, 49.0);
 
-        verify(gymRepository).findClosestHomeGymIds(eq("FitZone"), isNull(), eq(ELIGIBLE), eq(40.0), eq(49.0),
+        verify(gymRepository).findClosestHomeGymIds(eq("%fitzone%"), isNull(), eq(ELIGIBLE), eq(40.0), eq(49.0),
                 any(Pageable.class));
         verify(gymRepository, never()).findHomeGymIds(any(), any(), any(), any());
     }

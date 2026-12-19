@@ -18,6 +18,19 @@ import java.util.Optional;
 public interface GymRepository
         extends JpaRepository<Gym, Long>, org.springframework.data.jpa.repository.JpaSpecificationExecutor<Gym> {
 
+    /**
+     * Active, home-eligible gyms that sell one of {@code :packageIds}; optional category
+     * (main or sub) and a folded search pattern from {@code SearchText.likePattern}.
+     */
+    String HOME_GYM_FILTER = "g.status = 'ACTIVE' AND g.home_eligible = true " +
+            "AND EXISTS (SELECT 1 FROM gym_subscriptions gs WHERE gs.gym_id = g.id AND gs.package_id IN :packageIds) " +
+            "AND (CAST(:categoryId AS bigint) IS NULL " +
+            "OR EXISTS (SELECT 1 FROM gym_main_categories gmc WHERE gmc.gym_id = g.id AND gmc.category_id = :categoryId) " +
+            "OR EXISTS (SELECT 1 FROM gym_sub_categories gsc WHERE gsc.gym_id = g.id AND gsc.category_id = :categoryId)) " +
+            "AND (CAST(:q AS text) IS NULL " +
+            "OR translate(lower(g.name), '" + az.fitnest.catalog.util.SearchText.SQL_FROM + "', '" + az.fitnest.catalog.util.SearchText.SQL_TO + "') LIKE CAST(:q AS text) ESCAPE '\\' " +
+            "OR translate(lower(g.address_text), '" + az.fitnest.catalog.util.SearchText.SQL_FROM + "', '" + az.fitnest.catalog.util.SearchText.SQL_TO + "') LIKE CAST(:q AS text) ESCAPE '\\')";
+
 
     @org.springframework.data.jpa.repository.Query(value = "SELECT * FROM gyms WHERE latitude BETWEEN :minLat AND :maxLat AND longitude BETWEEN :minLng AND :maxLng " +
             "ORDER BY (6371 * acos(least(1, cos(radians(:userLat)) * cos(radians(latitude)) * cos(radians(longitude) - radians(:userLng)) + sin(radians(:userLat)) * sin(radians(latitude))))) ASC",
@@ -397,17 +410,9 @@ public interface GymRepository
     // categoryId is optional and matches either a main or a sub category, so the
     // mobile filter chips can use both levels without changing the paging total.
     @Query(
-            value = "SELECT g.id FROM Gym g " +
-                    "WHERE g.status = az.fitnest.catalog.model.enums.GymStatus.ACTIVE " +
-                    "AND g.homeEligible = true " +
-                    "AND EXISTS (SELECT s FROM g.subscriptions s WHERE s.packageId IN :packageIds) " +
-                    "AND (:categoryId IS NULL " +
-                    "OR EXISTS (SELECT mc FROM g.mainCategories mc WHERE mc.id = :categoryId) " +
-                    "OR EXISTS (SELECT sc FROM g.subCategories sc WHERE sc.id = :categoryId)) " +
-                    "AND (:q IS NULL OR LOWER(g.name) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) " +
-                    "OR LOWER(g.address.addressText) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%'))) " +
-                    // Stable ordering keeps pagination deterministic.
-                    "ORDER BY LOWER(g.name), g.id"
+            value = "SELECT g.id FROM gyms g WHERE " + HOME_GYM_FILTER + " ORDER BY lower(g.name), g.id",
+            countQuery = "SELECT count(*) FROM gyms g WHERE " + HOME_GYM_FILTER,
+            nativeQuery = true
     )
     org.springframework.data.domain.Page<Long> findHomeGymIds(
             @org.springframework.data.repository.query.Param("q") String q,
@@ -416,24 +421,9 @@ public interface GymRepository
             org.springframework.data.domain.Pageable pageable);
 
     @Query(
-            value = "SELECT g.id FROM gyms g " +
-                    "WHERE g.status = 'ACTIVE' AND g.home_eligible = true " +
-                    "AND EXISTS (SELECT 1 FROM gym_subscriptions gs WHERE gs.gym_id = g.id AND gs.package_id IN :packageIds) " +
-                    "AND (:categoryId IS NULL " +
-                    "OR EXISTS (SELECT 1 FROM gym_main_categories gmc WHERE gmc.gym_id = g.id AND gmc.category_id = :categoryId) " +
-                    "OR EXISTS (SELECT 1 FROM gym_sub_categories gsc WHERE gsc.gym_id = g.id AND gsc.category_id = :categoryId)) " +
-                    "AND (:q IS NULL OR LOWER(g.name) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) " +
-                    "OR LOWER(g.address_text) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%'))) " +
-                    "GROUP BY g.id, g.latitude, g.longitude " +
+            value = "SELECT g.id FROM gyms g WHERE " + HOME_GYM_FILTER + " " +
                     "ORDER BY (6371 * acos(least(1, cos(radians(:userLat)) * cos(radians(g.latitude)) * cos(radians(g.longitude) - radians(:userLng)) + sin(radians(:userLat)) * sin(radians(g.latitude))))) ASC, g.id ASC",
-            countQuery = "SELECT count(DISTINCT g.id) FROM gyms g " +
-                    "WHERE g.status = 'ACTIVE' AND g.home_eligible = true " +
-                    "AND EXISTS (SELECT 1 FROM gym_subscriptions gs WHERE gs.gym_id = g.id AND gs.package_id IN :packageIds) " +
-                    "AND (:categoryId IS NULL " +
-                    "OR EXISTS (SELECT 1 FROM gym_main_categories gmc WHERE gmc.gym_id = g.id AND gmc.category_id = :categoryId) " +
-                    "OR EXISTS (SELECT 1 FROM gym_sub_categories gsc WHERE gsc.gym_id = g.id AND gsc.category_id = :categoryId)) " +
-                    "AND (:q IS NULL OR LOWER(g.name) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) " +
-                    "OR LOWER(g.address_text) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')))",
+            countQuery = "SELECT count(*) FROM gyms g WHERE " + HOME_GYM_FILTER,
             nativeQuery = true
     )
     org.springframework.data.domain.Page<Long> findClosestHomeGymIds(

@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -45,5 +46,18 @@ public class HomeGymController {
         }
         return ResponseEntity.ok(homeGymCatalogService.getGyms(
                 userId, subscriptionId, q, categoryId, page, pageSize, lat, lng));
+    }
+
+    /** Admin twin of the list above: same eligibility, no ownership check (user 0 = admin in order). */
+    @GetMapping("/v1/admin/subscriptions/{subscriptionId}/home-gym/gyms")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Admin: gyms the subscription may use as home gym")
+    @SecurityRequirement(name = "bearerAuth")
+    public ResponseEntity<PaginatedResponse<HomeGymGymResponse>> getHomeGymGymsAsAdmin(
+            @PathVariable Long subscriptionId,
+            @RequestParam(value = "q", required = false) String q,
+            @RequestParam(value = "page", required = false, defaultValue = "1") int page,
+            @RequestParam(value = "pageSize", required = false, defaultValue = "10") int pageSize) {
+        return ResponseEntity.ok(homeGymCatalogService.getGyms(0L, subscriptionId, q, null, page, pageSize, null, null));
     }
 }
