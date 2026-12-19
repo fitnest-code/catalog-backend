@@ -26,7 +26,6 @@ import az.fitnest.catalog.dto.request.GymCreateStep7Request;
 import az.fitnest.catalog.dto.request.GymRequest;
 import az.fitnest.catalog.dto.request.GymSubscriptionBenefitsUpdateRequest;
 import az.fitnest.catalog.dto.request.SupportedServiceRequest;
-import az.fitnest.catalog.dto.response.CheckInResponse;
 import az.fitnest.catalog.dto.response.GeocodingResponse;
 import az.fitnest.catalog.dto.response.GymCreateStep1Response;
 import az.fitnest.catalog.dto.response.GymWorkHourResponse;
@@ -112,6 +111,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     private final az.fitnest.catalog.repository.LessonTypeRepository lessonTypeRepository;
     private final TrainerReservationDateRepository trainerReservationDateRepository;
     private final GymAdminRepository gymAdminRepository;
+    private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
     private final ReservationRepository reservationRepository;
     private final GymTrainerService gymTrainerService;
     private final GymQrCodeService gymQrCodeService;
@@ -119,8 +119,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     private final az.fitnest.catalog.service.TranslationService translationService;
     private final GymTranslationWriter gymTranslationWriter;
     private final Executor imageUploadExecutor;
-    private final NotificationsServiceGrpcClient notificationsServiceClient;
-    private final UserServiceGrpcClient userServiceGrpcClient;
+    private final az.fitnest.catalog.service.CatalogNotifications catalogNotifications;
     private final az.fitnest.catalog.service.GymActivationNotifier gymActivationNotifier;
     private final az.fitnest.catalog.service.homegym.HomeGymPackageEventPublisher homeGymPackageEventPublisher;
 
@@ -138,8 +137,7 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Caching(evict = {
             @CacheEvict(cacheNames = "main-page-gyms", allEntries = true),
-            @CacheEvict(cacheNames = "gym-listings", allEntries = true),
-            @CacheEvict(cacheNames = "admin-gyms", allEntries = true)
+            @CacheEvict(cacheNames = "gym-listings", allEntries = true)
     })
     public void createGym(GymRequest request) {
         GeocodingResponse geocoding = reverseGeocodingService.reverseGeocode(request.address().latitude(), request.address().longitude());
@@ -202,7 +200,6 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Caching(evict = {
             @CacheEvict(cacheNames = "gym-detail", allEntries = true),
-            @CacheEvict(cacheNames = "admin-gyms", allEntries = true),
             @CacheEvict(cacheNames = "gym-listings", allEntries = true),
             @CacheEvict(cacheNames = "main-page-gyms", allEntries = true)
     })
@@ -308,7 +305,6 @@ public class GymWriteServiceImpl implements GymWriteService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(cacheNames = "gym-detail", allEntries = true),
-            @CacheEvict(cacheNames = "admin-gyms", allEntries = true),
             @CacheEvict(cacheNames = "gym-listings", allEntries = true),
             @CacheEvict(cacheNames = "main-page-gyms", allEntries = true)
     })
@@ -378,43 +374,6 @@ public class GymWriteServiceImpl implements GymWriteService {
             savedGymRepository.save(saved);
             return true;
         }
-    }
-
-    public CheckInResponse checkIn(Object principal, Long gymId) {
-        Long userId = UserContext.extractUserId(principal);
-        if (userId == null) throw new ForbiddenException("error.unauthorized", "UNAUTHORIZED");
-
-        Gym gym = gymRepository.findById(gymId)
-                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-
-        // Check if there is an active reservation at this gym today
-        List<Reservation> activeReservations = reservationRepository.findActiveReservationsForCheckIn(
-                userId, gymId, java.time.LocalDate.now(), java.time.LocalTime.now(),
-                java.util.List.of(az.fitnest.catalog.model.enums.ReservationStatus.APPROVED, az.fitnest.catalog.model.enums.ReservationStatus.PENDING)
-        );
-
-        boolean consumeFrozen = false;
-        Reservation targetReservation = null;
-        if (!activeReservations.isEmpty()) {
-            consumeFrozen = true;
-            targetReservation = activeReservations.get(0);
-        }
-
-        orderServiceGrpcClient.checkIn(userId, gymId, consumeFrozen);
-
-        if (targetReservation != null) {
-            targetReservation.setAttended(true);
-            if (targetReservation.getStatus() == az.fitnest.catalog.model.enums.ReservationStatus.PENDING) {
-                targetReservation.setStatus(az.fitnest.catalog.model.enums.ReservationStatus.APPROVED);
-                targetReservation.setApprovedAt(LocalDateTime.now());
-            }
-            reservationRepository.save(targetReservation);
-        }
-
-        String addressText = gym.getAddress() != null ? gym.getAddress().getAddressText() : null;
-        LocalDateTime now = LocalDateTime.now();
-
-        return new CheckInResponse(addressText, now.toLocalDate(), now.toLocalTime());
     }
 
     @CacheEvict(cacheNames = "gym-images", key = "#gymId")
@@ -544,8 +503,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     @Override
     @Transactional
     @Caching(evict = {
-            @CacheEvict(cacheNames = "gym-detail", allEntries = true),
-            @CacheEvict(cacheNames = "gymDetails", key = "#gymId")
+            @CacheEvict(cacheNames = "gym-detail", allEntries = true)
     })
     public void updateRoomName(Long gymId, Long roomId, String name) {
         Gym gym = gymRepository.findById(gymId)
@@ -574,6 +532,8 @@ public class GymWriteServiceImpl implements GymWriteService {
     }
 
     @Transactional
+    // Native deletes: CatalogCacheListener does not see them.
+    @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-detail", "gym-images", "home-eligible-gym-count", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     public void deleteAllGyms() {
         List<String> filesToDelete = new ArrayList<>();
         try {
@@ -675,7 +635,6 @@ public class GymWriteServiceImpl implements GymWriteService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = "admin-gyms", allEntries = true)
     public GymCreateStep1Response createGymStep1(GymCreateStep1Request request) {
         if (request.categoryId() == null) {
             throw new BadRequestException("CATEGORY_REQUIRED", "error.category_required");
@@ -738,11 +697,8 @@ public class GymWriteServiceImpl implements GymWriteService {
     @Transactional
     @Caching(evict = {
             @CacheEvict(cacheNames = "gym-detail", allEntries = true),
-            @CacheEvict(cacheNames = "gymDetails", allEntries = true),
-            @CacheEvict(cacheNames = "admin-gyms", allEntries = true),
             @CacheEvict(cacheNames = "gym-listings", allEntries = true),
-            @CacheEvict(cacheNames = "main-page-gyms", allEntries = true),
-            @CacheEvict(cacheNames = "nearestGyms", allEntries = true)
+            @CacheEvict(cacheNames = "main-page-gyms", allEntries = true)
     })
     public void updateGymWorkHours(Long gymId, GymCreateStep2Request request) {
         Gym gym = gymRepository.findById(gymId).orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
@@ -887,8 +843,6 @@ public class GymWriteServiceImpl implements GymWriteService {
     @Caching(evict = {
             @CacheEvict(cacheNames = {
                     "gym-detail",
-                    "gymDetails",
-                    "admin-gyms",
                     "gym-listings",
                     "main-page-gyms",
                     "gym-count-by-category",
@@ -969,23 +923,20 @@ public class GymWriteServiceImpl implements GymWriteService {
                     SupportedService service = nameToService.get(trimmedName.toLowerCase());
                     if (service == null) {
                         Optional<SupportedService> existingOpt = supportedServiceRepository
-                                .findByNameIgnoreCaseAndGymId(trimmedName, gymId);
+                                .findByNameIgnoreCaseAndGymId(trimmedName, null); // services are shared by all gyms
 
                         if (existingOpt.isPresent()) {
                             service = existingOpt.get();
-                            if (iconUrl != null) {
-                                if (service.getIconUrl() != null) {
-                                    fileStorageService.deleteFilesAfterCommit(
-                                            List.of(service.getIconUrl())
-                                    );
-                                }
+                            // Shared row: a gym's upload fills a missing icon but never replaces another gym's choice.
+                            if (iconUrl != null && service.getIconUrl() == null) {
                                 service.setIconUrl(iconUrl);
                                 service = supportedServiceRepository.save(service);
+                            } else if (iconUrl != null) {
+                                fileStorageService.deleteFilesAfterCommit(List.of(iconUrl));
                             }
                         } else {
                             service = new SupportedService();
                             service.setName(trimmedName);
-                            service.setGymId(gymId);
                             if (iconUrl != null) {
                                 service.setIconUrl(iconUrl);
                             }
@@ -1015,7 +966,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     }
 
     @Caching(evict = {
-            @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "admin-gyms", "gym-count-by-category", "gym-count-by-subscription", "landing-gyms", "landing-home-gyms", "landing-gym-detail", "landing-gym-filters", "landing-gyms-v2", "landing-gym-detail-v2", "landing-gym-filters-v2", "landing-stats", "landing-media-public"}, allEntries = true)
+            @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     })
     public void createGymStep7(Long gymId, GymCreateStep7Request request) {
         Gym gym = gymRepository.findById(gymId).orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
@@ -1055,7 +1006,7 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Override
     @Caching(evict = {
-            @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "admin-gyms", "gym-count-by-category", "gym-count-by-subscription", "landing-gyms", "landing-home-gyms", "landing-gym-detail", "landing-gym-filters", "landing-gyms-v2", "landing-gym-detail-v2", "landing-gym-filters-v2", "landing-stats", "landing-media-public"}, allEntries = true)
+            @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     })
     public Long createGymComplete(GymCreateCompleteRequest request, MultipartFile coverPhoto,
                                   List<MultipartFile> trainerPhotos, List<MultipartFile> roomPhotos,
@@ -1396,12 +1347,12 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Transactional
     public SupportedServiceResponse createSupportedService(SupportedServiceRequest request, MultipartFile icon) {
-        if (supportedServiceRepository.findByNameIgnoreCaseAndGymId(request.name(), request.gymId()).isPresent()) {
+        // Services are shared by all gyms (gymId in the request is ignored), one row per name.
+        if (supportedServiceRepository.findByNameIgnoreCaseAndGymId(request.name().trim(), null).isPresent()) {
             throw new BadRequestException("SERVICE_ALREADY_EXISTS", "error.service_already_exists");
         }
         SupportedService service = new SupportedService();
-        service.setName(request.name());
-        service.setGymId(request.gymId());
+        service.setName(request.name().trim());
 
         if (icon != null && !icon.isEmpty()) {
             MultipartFile validated = fileStorageService.validateAndWrapImage(icon);
@@ -1417,7 +1368,6 @@ public class GymWriteServiceImpl implements GymWriteService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(cacheNames = {"gymDetails", "admin-gyms"}, allEntries = true)
     public SupportedServiceResponse updateSupportedService(Long id, SupportedServiceRequest request, MultipartFile icon) {
         SupportedService service = supportedServiceRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("SERVICE_NOT_FOUND", "error.service_not_found"));
@@ -1450,7 +1400,6 @@ public class GymWriteServiceImpl implements GymWriteService {
     }
 
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(cacheNames = {"gymDetails", "admin-gyms"}, allEntries = true)
     public void deleteSupportedService(Long id) {
         supportedServiceRepository.deleteSubscriptionAssociations(id);
         supportedServiceRepository.deleteById(id);
@@ -1467,7 +1416,7 @@ public class GymWriteServiceImpl implements GymWriteService {
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"admin-gyms", "main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription", "landing-gyms", "landing-home-gyms", "landing-gym-detail", "landing-gym-filters", "landing-gyms-v2", "landing-gym-detail-v2", "landing-gym-filters-v2", "landing-stats", "landing-media-public"}, allEntries = true)
+    @CacheEvict(cacheNames = {"main-page-gyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     public void toggleGymStatus(Long gymId, boolean enabled) {
         Gym gym = gymRepository.findById(gymId).orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
         GymStatus previous = gym.getStatus();
@@ -1487,7 +1436,7 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Override
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(cacheNames = {"gymDetails", "admin-gyms", "nearestGyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
+    @org.springframework.cache.annotation.CacheEvict(cacheNames = {"gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     public void updateGymInfo(Long gymId, az.fitnest.catalog.dto.request.GymInfoUpdateRequest request) {
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
@@ -1544,41 +1493,8 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Override
     @Transactional
-    public void updateReservationStatusAdmin(Long reservationId, az.fitnest.catalog.model.enums.ReservationStatus status, String reason) {
-        Reservation reservation = reservationRepository.findById(reservationId)
-                .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
-
-        verifyGymOwnership(reservation.getGym().getId());
-
-        az.fitnest.catalog.model.enums.ReservationStatus oldStatus = reservation.getStatus();
-        reservation.setStatus(status);
-        if (status == az.fitnest.catalog.model.enums.ReservationStatus.CANCELLED || status == az.fitnest.catalog.model.enums.ReservationStatus.REJECTED) {
-            reservation.setCancelReasonText(reason);
-            reservation.setCancelledAt(LocalDateTime.now());
-        } else if (status == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED) {
-            reservation.setApprovedAt(LocalDateTime.now());
-        }
-
-        reservation = reservationRepository.save(reservation);
-
-        if (!Boolean.TRUE.equals(reservation.getAttended()) &&
-            (oldStatus == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED || oldStatus == az.fitnest.catalog.model.enums.ReservationStatus.PENDING) &&
-            (status == az.fitnest.catalog.model.enums.ReservationStatus.CANCELLED || status == az.fitnest.catalog.model.enums.ReservationStatus.REJECTED)) {
-            try {
-                orderServiceGrpcClient.restoreSession(reservation.getUserId());
-            } catch (Exception e) {
-            }
-        }
-
-        if (status == az.fitnest.catalog.model.enums.ReservationStatus.REJECTED || status == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED) {
-            sendStatusUpdateNotificationToUser(reservation, status, reason);
-        }
-    }
-
-    @Override
-    @Transactional
     public void addLessonHourAdmin(Long gymId, az.fitnest.catalog.dto.request.LessonHourRequest request) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         if (request.lessonTypeId() == null) {
             throw new BadRequestException("LESSON_TYPE_REQUIRED", "error.lesson_type_required");
         }
@@ -1621,7 +1537,7 @@ public class GymWriteServiceImpl implements GymWriteService {
         trainerReservationDateRepository.findById(lessonHourId).ifPresent(session -> {
             Long gymId = session.getGymId();
             if (gymId != null) {
-                verifyGymOwnership(gymId);
+                adminGymAccess.requireStaff(gymId);
             }
 
             List<az.fitnest.catalog.model.entity.Reservation> reservations = reservationRepository.findByReservationDateId(lessonHourId);
@@ -1635,7 +1551,7 @@ public class GymWriteServiceImpl implements GymWriteService {
                     r.setStatus(az.fitnest.catalog.model.enums.ReservationStatus.CANCELLED);
                     r.setCancelledAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Baku")));
                     reservationRepository.save(r);
-                    sendLessonHourCancellationNotification(r, session);
+                    catalogNotifications.lessonHourCancelled(r, session);
                 }
                 session.setStatus(az.fitnest.catalog.model.enums.SessionStatus.CANCELLED);
                 trainerReservationDateRepository.save(session);
@@ -1660,75 +1576,6 @@ public class GymWriteServiceImpl implements GymWriteService {
                 });
             }
         });
-    }
-
-    private void sendLessonHourCancellationNotification(az.fitnest.catalog.model.entity.Reservation r, az.fitnest.catalog.model.entity.TrainerReservationDate session) {
-        if (r == null || r.getUserId() == null) {
-            return;
-        }
-        final Long userId = r.getUserId();
-        final String gymName = r.getGym() != null ? r.getGym().getName() : "";
-        
-        String userLang = "AZ";
-        try {
-            az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(userId);
-            if (user != null && user.getLanguage() != null && !user.getLanguage().isEmpty()) {
-                userLang = user.getLanguage().toUpperCase();
-            }
-        } catch (Exception e) {
-            // Ignored
-        }
-
-        java.time.format.DateTimeFormatter dateFormatter = java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy");
-        java.time.format.DateTimeFormatter timeFormatter = java.time.format.DateTimeFormatter.ofPattern("HH:mm");
-        
-        String dateStr = session.getDate() != null ? session.getDate().format(dateFormatter) : "";
-        String startTimeStr = session.getStartTime() != null ? session.getStartTime().format(timeFormatter) : "";
-        String endTimeStr = session.getEndTime() != null ? session.getEndTime().format(timeFormatter) : "";
-
-        final String title;
-        final String body;
-
-        switch (userLang) {
-            case "EN":
-                title = "Lesson hour cancelled";
-                body = String.format("The lesson hour at %s on %s between %s-%s has been cancelled, please sign up for another hour", gymName, dateStr, startTimeStr, endTimeStr);
-                break;
-            case "RU":
-                title = "Занятие отменено";
-                body = String.format("Занятие в %s %s с %s по %s отменено, пожалуйста, запишитесь на другое время", gymName, dateStr, startTimeStr, endTimeStr);
-                break;
-            case "AZ":
-            default:
-                title = "Dərs saatı ləğv edildi";
-                body = String.format("%s -da %s tarixində %s-%s arası dərs saatı ləğv edilmişdir,xahiş edirik digər saatlardan biri üçün məşqə yazılasınız", gymName, dateStr, startTimeStr, endTimeStr);
-                break;
-        }
-
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                new org.springframework.transaction.support.TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        java.util.concurrent.CompletableFuture.runAsync(() -> {
-                            try {
-                                notificationsServiceClient.sendPushNotification(userId, title, body);
-                            } catch (Exception e) {
-                                // Ignore
-                            }
-                        });
-                    }
-                }
-            );
-        } else {
-            java.util.concurrent.CompletableFuture.runAsync(() -> {
-                try {
-                    notificationsServiceClient.sendPushNotification(userId, title, body);
-                } catch (Exception e) {
-                    // Ignore
-                }
-            });
-        }
     }
 
     @Override
@@ -1848,110 +1695,8 @@ public class GymWriteServiceImpl implements GymWriteService {
         }
     }
 
-    private void sendStatusUpdateNotificationToUser(Reservation reservation, az.fitnest.catalog.model.enums.ReservationStatus newStatus, String reason) {
-        if (reservation == null || reservation.getUserId() == null) {
-            return;
-        }
-        final Long userId = reservation.getUserId();
-        final String gymName = reservation.getGym() != null ? reservation.getGym().getName() : "";
-        final String lessonName = reservation.getLessonType() != null ? reservation.getLessonType() :
-                (reservation.getCategory() != null ? reservation.getCategory().getName() : "Məşq");
-        
-        // Resolve user language preference from UserServiceGrpcClient
-        String userLang = "AZ";
-        try {
-            az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(userId);
-            if (user != null && user.getLanguage() != null && !user.getLanguage().isEmpty()) {
-                userLang = user.getLanguage().toUpperCase();
-            }
-        } catch (Exception e) {
-            // Ignored
-        }
-
-        final String title;
-        final String body;
-
-        if (newStatus == az.fitnest.catalog.model.enums.ReservationStatus.REJECTED) {
-            // Manual translations only: gym rejection reasons stay in AZ;
-            // EN/RU push copy comes from admin-provided templates.
-            String targetReason = reason;
-
-            switch (userLang) {
-                case "EN":
-                    title = "Reservation Not Approved";
-                    if (targetReason != null && !targetReason.trim().isEmpty()) {
-                        body = String.format("%s - %s reservation was not approved. Reason: %s", gymName, lessonName, targetReason);
-                    } else {
-                        body = String.format("%s - %s reservation was not approved.", gymName, lessonName);
-                    }
-                    break;
-                case "RU":
-                    title = "Бронирование отклонено";
-                    if (targetReason != null && !targetReason.trim().isEmpty()) {
-                        body = String.format("%s - %s ваше бронирование не одобрено. Причина: %s", gymName, lessonName, targetReason);
-                    } else {
-                        body = String.format("%s - %s ваше бронирование не одобрено.", gymName, lessonName);
-                    }
-                    break;
-                case "AZ":
-                default:
-                    title = "Rezervasiya təsdiq edilmədi";
-                    if (targetReason != null && !targetReason.trim().isEmpty()) {
-                        body = String.format("%s - %s rezervasiyanız təsdiq edilmədi. Səbəb: %s", gymName, lessonName, targetReason);
-                    } else {
-                        body = String.format("%s - %s rezervasiyanız təsdiq edilmədi.", gymName, lessonName);
-                    }
-                    break;
-            }
-        } else if (newStatus == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED) {
-            switch (userLang) {
-                case "EN":
-                    title = "Reservation Confirmed";
-                    body = String.format("Your reservation for %s - %s has been successfully confirmed!", gymName, lessonName);
-                    break;
-                case "RU":
-                    title = "Бронирование подтверждено";
-                    body = String.format("Ваше бронирование %s - %s успешно подтверждено!", gymName, lessonName);
-                    break;
-                case "AZ":
-                default:
-                    title = "Rezervasiya təsdiqləndi";
-                    body = String.format("%s - %s rezervasiyanız uğurla təsdiqləndi!", gymName, lessonName);
-                    break;
-            }
-        } else {
-            return;
-        }
-
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(
-                new org.springframework.transaction.support.TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        CompletableFuture.runAsync(() -> {
-                            try {
-                                notificationsServiceClient.sendPushNotification(userId, title, body);
-                            } catch (Exception e) {
-                                // Ignore to avoid breaking execution
-                            }
-                        });
-                    }
-                }
-            );
-        } else {
-            CompletableFuture.runAsync(() -> {
-                try {
-                    notificationsServiceClient.sendPushNotification(userId, title, body);
-                } catch (Exception e) {
-                    // Ignore
-                }
-            });
-        }
-    }
-
     @Override
     @Transactional
-    @CacheEvict(cacheNames = "admin-gyms", allEntries = true)
     public GymCreateStep1Response createGymStep1V2(az.fitnest.catalog.dto.request.GymCreateStep1RequestV2 request) {
         if (request.mainCategoryDetails() == null || request.mainCategoryDetails().isEmpty()) {
             throw new BadRequestException("MAIN_CATEGORY_REQUIRED", "error.main_category_required");
@@ -2062,7 +1807,6 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Override
     @Caching(evict = {
-            @CacheEvict(cacheNames = "gymDetails", key = "#gymId"),
             @CacheEvict(cacheNames = "gym-images", key = "#gymId")
     })
     public void createGymStep5V2(Long gymId, MultipartFile coverPhoto, List<MultipartFile> categoryCovers, List<Long> categoryCoverCategoryIds, List<String> roomNames, List<Long> roomCategoryIds, List<MultipartFile> roomPhotos) {
@@ -2254,8 +1998,6 @@ public class GymWriteServiceImpl implements GymWriteService {
     @Caching(evict = {
             @CacheEvict(cacheNames = {
                     "gym-detail",
-                    "gymDetails",
-                    "admin-gyms",
                     "gym-listings",
                     "main-page-gyms",
                     "gym-count-by-category",
@@ -2291,7 +2033,7 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Override
     @Transactional
-    @org.springframework.cache.annotation.CacheEvict(cacheNames = {"gymDetails", "admin-gyms", "nearestGyms", "gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
+    @org.springframework.cache.annotation.CacheEvict(cacheNames = {"gym-listings", "gym-count-by-category", "gym-count-by-subscription"}, allEntries = true)
     public void updateGymInfoV2(Long gymId, az.fitnest.catalog.dto.request.GymInfoUpdateRequestV2 request) {
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
@@ -2692,7 +2434,6 @@ public class GymWriteServiceImpl implements GymWriteService {
 
     @Override
     @Transactional
-    @CacheEvict(cacheNames = "admin-gyms", allEntries = true)
     public GymCreateStep1Response createGymStep1V3(GymCreateStep1RequestV3 request) {
         GymCreateStep1Response response = createGymStep1V2(toStep1V2(request));
         gymTranslationWriter.saveDescriptions(response.gymId(), request.descriptionEn(), request.descriptionRu(),
@@ -2722,8 +2463,6 @@ public class GymWriteServiceImpl implements GymWriteService {
     @Caching(evict = {
             @CacheEvict(cacheNames = {
                     "gym-detail",
-                    "gymDetails",
-                    "admin-gyms",
                     "gym-listings",
                     "main-page-gyms",
                     "gym-count-by-category",
@@ -2904,23 +2643,20 @@ public class GymWriteServiceImpl implements GymWriteService {
                     SupportedService service = nameToService.get(trimmedName.toLowerCase());
                     if (service == null) {
                         Optional<SupportedService> existingOpt = supportedServiceRepository
-                                .findByNameIgnoreCaseAndGymId(trimmedName, gymId);
+                                .findByNameIgnoreCaseAndGymId(trimmedName, null); // services are shared by all gyms
 
                         if (existingOpt.isPresent()) {
                             service = existingOpt.get();
-                            if (iconUrl != null) {
-                                if (service.getIconUrl() != null) {
-                                    fileStorageService.deleteFilesAfterCommit(
-                                            List.of(service.getIconUrl())
-                                    );
-                                }
+                            // Shared row: a gym's upload fills a missing icon but never replaces another gym's choice.
+                            if (iconUrl != null && service.getIconUrl() == null) {
                                 service.setIconUrl(iconUrl);
                                 service = supportedServiceRepository.save(service);
+                            } else if (iconUrl != null) {
+                                fileStorageService.deleteFilesAfterCommit(List.of(iconUrl));
                             }
                         } else {
                             service = new SupportedService();
                             service.setName(trimmedName);
-                            service.setGymId(gymId);
                             if (iconUrl != null) {
                                 service.setIconUrl(iconUrl);
                             }
@@ -2966,19 +2702,5 @@ public class GymWriteServiceImpl implements GymWriteService {
         address.setAddressText(text);
     }
 
-    private void verifyGymOwnership(Long gymId) {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) {
-            throw new az.fitnest.catalog.exception.UnauthorizedException("Unauthorized");
-        }
-        boolean isAdmin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (isAdmin) {
-            return;
-        }
-        Long userId = UserContext.getCurrentUserId();
-        if (userId == null || !gymAdminRepository.existsByGymIdAndUserId(gymId, userId)) {
-            throw new ForbiddenException("You do not have access to this gym");
-        }
-    }
 }
 

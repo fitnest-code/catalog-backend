@@ -40,7 +40,7 @@ public class StoreServiceImpl implements StoreService {
     private final TranslationService translationService;
     private final UserServiceGrpcClient userServiceGrpcClient;
     private final OrderServiceGrpcClient orderServiceGrpcClient;
-    private final java.util.Map<Long, String> packageInfoCache = new java.util.concurrent.ConcurrentHashMap<>();
+    private final az.fitnest.catalog.service.PackageDirectory packageDirectory;
 
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
@@ -211,26 +211,8 @@ public class StoreServiceImpl implements StoreService {
         }
         if (packageId == null) return "Paket";
         
-        if (packageInfoCache.size() >= 10000) {
-            packageInfoCache.clear();
-        }
-        
-        return packageInfoCache.computeIfAbsent(packageId, id -> {
-            try {
-                java.util.List<az.fitnest.order.grpc.PackageNameInfo> infos = orderServiceGrpcClient.getPackageNamesByIds(java.util.List.of(id));
-                if (infos != null && !infos.isEmpty()) {
-                    return infos.get(0).getName();
-                }
-            } catch (Exception ignored) {}
-
-            switch (id.intValue()) {
-                case 1: return "Bronze";
-                case 2: return "Silver";
-                case 3: return "Gold";
-                case 4: return "Platinum";
-                default: return "Paket " + id;
-            }
-        });
+        var info = packageDirectory.knownInfosByIds(java.util.List.of(packageId)).get(packageId);
+        return info != null ? info.getName() : "Paket " + packageId;
     }
 
     private boolean isNew(Store store) {
@@ -283,13 +265,8 @@ public class StoreServiceImpl implements StoreService {
                   az.fitnest.order.grpc.ActiveSubscriptionResponse subResp =
                           orderServiceGrpcClient.getActiveSubscription(userId);
                   String subStatus = subResp != null ? subResp.getSubscriptionStatus() : "";
-                  if (subStatus != null) {
-                      String lower = subStatus.toLowerCase().trim();
-                      java.util.Set<String> frozenVariants = java.util.Set.of(
-                              "frozen", "dondurulub", "zamorjen", "donmuş");
-                      if (frozenVariants.contains(lower)) {
-                          visibleDiscounts = Collections.emptyList();
-                      }
+                  if (az.fitnest.catalog.util.SubscriptionStatusRule.isFrozen(subStatus)) {
+                      visibleDiscounts = Collections.emptyList();
                   }
               } catch (Exception ignored) {
                   // Fail-open: if order-backend is unreachable, show discounts normally
@@ -340,7 +317,7 @@ public class StoreServiceImpl implements StoreService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"admin-stores", "stores-details-base", "stores-locations", "landing-stores", "landing-home-stores", "landing-store-detail", "landing-media-public"}, allEntries = true)
+    @CacheEvict(value = {"admin-stores", "stores-details-base", "stores-locations"}, allEntries = true)
     public StoreDetailResponse createStore(StoreRequest request) {
         Store store = new Store();
         updateStoreFromRequest(store, request);
@@ -358,7 +335,7 @@ public class StoreServiceImpl implements StoreService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"admin-stores", "stores-details-base", "stores-locations", "landing-stores", "landing-home-stores", "landing-store-detail", "landing-media-public"}, allEntries = true)
+    @CacheEvict(value = {"admin-stores", "stores-details-base", "stores-locations"}, allEntries = true)
     public StoreDetailResponse updateStore(Long storeId, StoreRequest request) {
         Store store = storeRepository.findById(storeId).orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "error.store_not_found"));
         updateStoreFromRequest(store, request);
@@ -376,7 +353,7 @@ public class StoreServiceImpl implements StoreService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"admin-stores", "stores-details-base", "stores-locations", "landing-stores", "landing-home-stores", "landing-store-detail", "landing-media-public"}, allEntries = true)
+    @CacheEvict(value = {"admin-stores", "stores-details-base", "stores-locations"}, allEntries = true)
     public void deleteStore(Long storeId) {
 
         Store store = storeRepository.findById(storeId)
@@ -520,7 +497,7 @@ public class StoreServiceImpl implements StoreService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"admin-stores", "stores-details-base", "landing-stores", "landing-home-stores", "landing-store-detail", "landing-media-public"}, allEntries = true)
+    @CacheEvict(value = {"admin-stores", "stores-details-base"}, allEntries = true)
     public void updateStoreCoverImageUrl(Long storeId, String coverImageUrl) {
         Store store = getStoreEntityById(storeId);
         store.setCoverImageUrl(coverImageUrl);
@@ -529,7 +506,7 @@ public class StoreServiceImpl implements StoreService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"admin-stores", "stores-details-base", "stores-locations", "landing-stores", "landing-home-stores", "landing-store-detail", "landing-media-public"}, allEntries = true)
+    @CacheEvict(value = {"admin-stores", "stores-details-base", "stores-locations"}, allEntries = true)
     public void deleteAllStores() {
         List<Store> stores = storeRepository.findAll();
         for (Store store : stores) {
@@ -539,7 +516,7 @@ public class StoreServiceImpl implements StoreService {
 
     @Override
     @Transactional
-    @CacheEvict(value = {"admin-stores", "stores-details-base", "landing-stores", "landing-home-stores", "landing-store-detail", "landing-media-public"}, allEntries = true)
+    @CacheEvict(value = {"admin-stores", "stores-details-base"}, allEntries = true)
     public void addDiscount(Long storeId, AddDiscountRequest request) {
         Store store = storeRepository.findById(storeId)
                 .orElseThrow(() -> new ResourceNotFoundException("STORE_NOT_FOUND", "error.store_not_found"));

@@ -49,6 +49,7 @@ public class GymAccessHoursService {
     private final GymTimeSlotRuleRepository timeSlotRuleRepository;
     private final HomeGymRuleService homeGymRuleService;
     private final OrderServiceGrpcClient orderServiceGrpcClient;
+    private final PackageDirectory packageDirectory;
 
     public GymAccessHoursResponse getAccessHours(Long gymId, Long userId) {
         return getAccessHours(gymId, userId, LocalDateTime.now(BAKU));
@@ -112,7 +113,7 @@ public class GymAccessHoursService {
             contexts.put(id, homeGymRuleService.packageContext(id));
         }
         try {
-            for (var plan : orderServiceGrpcClient.getGymPlans()) {
+            for (var plan : packageDirectory.gymPlans()) {
                 long id = plan.getPackageId();
                 contexts.computeIfAbsent(id, homeGymRuleService::packageContext);
             }
@@ -290,8 +291,7 @@ public class GymAccessHoursService {
         String packageName;
         try {
             var sub = orderServiceGrpcClient.getActiveSubscription(userId);
-            if (sub.getSubscriptionStatus() == null
-                    || !"ACTIVE".equalsIgnoreCase(sub.getSubscriptionStatus().trim())
+            if (!az.fitnest.catalog.util.SubscriptionStatusRule.isActive(sub.getSubscriptionStatus())
                     || sub.getPackageId() <= 0) {
                 return null;
             }

@@ -1,9 +1,7 @@
 package az.fitnest.catalog.service.impl;
 
 import az.fitnest.catalog.client.IdentityServiceGrpcClient;
-import az.fitnest.catalog.client.NotificationsServiceGrpcClient;
 import az.fitnest.catalog.client.OrderServiceGrpcClient;
-import az.fitnest.catalog.client.UserServiceGrpcClient;
 import az.fitnest.catalog.dto.request.CategoryDetailV3;
 import az.fitnest.catalog.dto.request.GymAdminCreateRequest;
 import az.fitnest.catalog.dto.request.GymCreateCompleteRequestV3;
@@ -76,8 +74,7 @@ class GymWriteServiceV3MultilingualTest {
     @Mock private TranslationService translationService;
     @Mock private GymTranslationWriter gymTranslationWriter;
     @Mock private Executor imageUploadExecutor;
-    @Mock private NotificationsServiceGrpcClient notificationsServiceClient;
-    @Mock private UserServiceGrpcClient userServiceGrpcClient;
+    @Mock private az.fitnest.catalog.service.CatalogNotifications catalogNotifications;
     @Mock private GymActivationNotifier gymActivationNotifier;
     @Mock private HomeGymPackageEventPublisher homeGymPackageEventPublisher;
 
@@ -89,9 +86,10 @@ class GymWriteServiceV3MultilingualTest {
                 gymRepository, gymDescriptionRepository, savedGymRepository, categoryRepository,
                 reverseGeocodingService, fileStorageService, orderServiceGrpcClient, gymImageRepository,
                 supportedServiceRepository, identityServiceGrpcClient, trainerRepository, lessonTypeRepository,
-                trainerReservationDateRepository, gymAdminRepository, reservationRepository, gymTrainerService,
+                trainerReservationDateRepository, gymAdminRepository,
+                new az.fitnest.catalog.service.admin.AdminGymAccess(gymRepository, gymAdminRepository), reservationRepository, gymTrainerService,
                 gymQrCodeService, gymEntranceHistoryRepository, translationService, gymTranslationWriter,
-                imageUploadExecutor, notificationsServiceClient, userServiceGrpcClient, gymActivationNotifier,
+                imageUploadExecutor, catalogNotifications, gymActivationNotifier,
                 homeGymPackageEventPublisher));
     }
 

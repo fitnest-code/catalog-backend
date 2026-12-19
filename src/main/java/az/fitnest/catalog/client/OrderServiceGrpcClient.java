@@ -31,17 +31,6 @@ public class OrderServiceGrpcClient {
     }
 
     @io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker(name = "orderService")
-    public List<az.fitnest.order.grpc.SubscriptionPackageInfo> getPlansByIds(List<Long> packageIds) {
-        az.fitnest.order.grpc.GetPlansByIdsRequest request = az.fitnest.order.grpc.GetPlansByIdsRequest.newBuilder()
-                .addAllPackageIds(packageIds)
-                .build();
-        az.fitnest.order.grpc.GetPlansByIdsResponse response = blockingStub
-                .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
-                .getPlansByIds(request);
-        return response.getPackagesList();
-    }
-
-    @io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker(name = "orderService")
     public void checkIn(Long userId, Long gymId, boolean consumeFrozen) {
         checkIn(userId, gymId, consumeFrozen, null, null, null, null, null, null, null, null, null);
     }
@@ -54,7 +43,7 @@ public class OrderServiceGrpcClient {
                                                         String gymName, String availableHours,
                                                         String qrScanId) {
         return checkIn(userId, gymId, consumeFrozen, confirmation, confirmationToken, timeSlotRuleId,
-                pricePackage, singlePrice, unlimitedPrice, gymName, availableHours, qrScanId, null);
+                pricePackage, singlePrice, unlimitedPrice, gymName, availableHours, qrScanId, null, false);
     }
 
     public az.fitnest.order.grpc.CheckInResponse checkIn(Long userId, Long gymId, boolean consumeFrozen,
@@ -62,11 +51,13 @@ public class OrderServiceGrpcClient {
                                                         Long timeSlotRuleId, String pricePackage,
                                                         Double singlePrice, Double unlimitedPrice,
                                                         String gymName, String availableHours,
-                                                        String qrScanId, Long categoryId) {
+                                                        String qrScanId, Long categoryId,
+                                                        boolean subcategory) {
         az.fitnest.order.grpc.CheckInRequest.Builder builder = az.fitnest.order.grpc.CheckInRequest.newBuilder()
                 .setUserId(userId)
                 .setGymId(gymId)
-                .setConsumeFrozen(consumeFrozen);
+                .setConsumeFrozen(consumeFrozen)
+                .setSubcategory(subcategory);
         if (confirmation != null) {
             builder.setConfirmation(confirmation);
         }
@@ -102,6 +93,18 @@ public class OrderServiceGrpcClient {
         return blockingStub
                 .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
                 .checkIn(builder.build());
+    }
+
+    /** @return empty when changed, otherwise the refusal code */
+    public String changeVisitCategory(Long userId, Long gymId, Long visitId, Long categoryId,
+                                      boolean subcategory, double singlePrice, double unlimitedPrice) {
+        return blockingStub
+                .withDeadlineAfter(5, java.util.concurrent.TimeUnit.SECONDS)
+                .changeVisitCategory(az.fitnest.order.grpc.ChangeVisitCategoryRequest.newBuilder()
+                        .setUserId(userId).setGymId(gymId).setVisitId(visitId).setCategoryId(categoryId)
+                        .setSubcategory(subcategory).setSinglePrice(singlePrice).setUnlimitedPrice(unlimitedPrice)
+                        .build())
+                .getError();
     }
 
     public az.fitnest.order.grpc.GetHomeGymContextResponse getHomeGymContext(Long userId, Long subscriptionId) {

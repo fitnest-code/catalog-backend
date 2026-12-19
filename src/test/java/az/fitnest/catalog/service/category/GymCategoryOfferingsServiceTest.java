@@ -63,7 +63,8 @@ class GymCategoryOfferingsServiceTest {
         homeGymRuleService = mock(HomeGymRuleService.class);
         translationService = mock(TranslationService.class);
         service = new GymCategoryOfferingsService(gymPrices, categoryPrices, categoryWorkHours, categoryServices,
-                supportedServices, homeGymRuleService, translationService);
+                supportedServices, homeGymRuleService, translationService,
+                new CategoryEntryPriceResolver(categoryPrices, gymPrices, homeGymRuleService));
 
         // Defaults = "nothing configured"; individual tests override what they exercise.
         when(categoryWorkHours.findByGymIdAndCategoryIdIn(any(), anyCollection())).thenReturn(List.of());
@@ -73,6 +74,33 @@ class GymCategoryOfferingsServiceTest {
         when(gymPrices.findLatestByGymIdIn(any(), any())).thenReturn(List.of());
         when(homeGymRuleService.packageContext(BRONZE))
                 .thenReturn(new HomeGymRuleService.PackageContext(BRONZE, "Bronze", 1, List.of(BRONZE)));
+    }
+
+    private static az.fitnest.catalog.model.entity.GymSubscription offer(Long packageId) {
+        var offer = new az.fitnest.catalog.model.entity.GymSubscription();
+        offer.setPackageId(packageId);
+        return offer;
+    }
+
+    @Test
+    void categoryAccessTellsWhatThePackageCoversAndTheLowestOneThatDoes() {
+        Long gold = 1203L;
+        when(homeGymRuleService.packageContext(gold))
+                .thenReturn(new HomeGymRuleService.PackageContext(gold, "Gold", 3, List.of(BRONZE, gold)));
+        when(homeGymRuleService.supportsPackage(any(), any())).thenReturn(true);
+        Gym gym = gym(List.of(category(GYM_MAIN, "Fitness")), List.of(category(GYM_SUB, "Spa")), true);
+        gym.setSubscriptions(new java.util.LinkedHashSet<>(List.of(
+                offer(BRONZE),
+                offer(gold))));
+        when(categoryPrices.findLatestByGymAndCategories(any(), anyCollection(), any())).thenReturn(List.of(
+                az.fitnest.catalog.model.entity.GymCategoryPackagePrice.builder()
+                        .categoryId(GYM_SUB).packageId(gold).singlePrice(8.0).build()));
+
+        var bronze = service.categoryAccess(gym, BRONZE);
+        assertEquals(new GymCategoryOfferingsService.Access(true, "Bronze"), bronze.get(GYM_MAIN));
+        assertEquals(new GymCategoryOfferingsService.Access(false, "Gold"), bronze.get(GYM_SUB));
+        assertEquals(true, service.categoryAccess(gym, gold).get(GYM_SUB).included());
+        assertEquals(new GymCategoryOfferingsService.Access(null, "Gold"), service.categoryAccess(gym, null).get(GYM_SUB));
     }
 
     // ------------------------------------------------------------------

@@ -17,6 +17,7 @@ import az.fitnest.catalog.repository.TrainerRepository;
 import az.fitnest.catalog.repository.TrainerReservationDateRepository;
 import az.fitnest.catalog.service.FileStorageService;
 import az.fitnest.catalog.model.entity.LessonType;
+import java.util.Map;
 import az.fitnest.catalog.service.TranslationService;
 import az.fitnest.catalog.util.UserContext;
 import az.fitnest.catalog.client.CachedUser;
@@ -40,6 +41,7 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
     private final GymRepository gymRepository;
     private final TrainerRepository trainerRepository;
     private final ProfessionRepository professionRepository;
+    private final az.fitnest.catalog.repository.TranslationRepository translationRepository;
     private final FileStorageService fileStorageService;
     private final TranslationService translationService;
     private final UserServiceGrpcClient userServiceGrpcClient;
@@ -70,15 +72,81 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
     @Transactional(readOnly = true)
     @Override
     public PaginatedResponse<GymTrainerResponseV2> getTrainersV2(Long gymId, int page, int pageSize, String sortDir) {
+        return getTrainersV2(gymId, page, pageSize, sortDir, null);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public PaginatedResponse<GymTrainerResponseV2> getTrainersV2(Long gymId, int page, int pageSize, String sortDir, String search) {
         if (!gymRepository.existsById(gymId)) {
             throw new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found");
         }
         Sort.Direction direction = "asc".equalsIgnoreCase(sortDir) ? Sort.Direction.ASC : Sort.Direction.DESC;
-        Page<Trainer> trainerPage = trainerRepository.findByGymId(gymId, pageable(page, pageSize, Sort.by(direction, "id")));
+        String pat = az.fitnest.catalog.util.SearchText.likePattern(search);
+        Page<Trainer> trainerPage;
+        if (pat == null) {
+            trainerPage = trainerRepository.findByGymId(gymId, pageable(page, pageSize, Sort.by(direction, "id")));
+        } else {
+            String digits = az.fitnest.catalog.util.SearchText.phoneDigits(search);
+            String norm = az.fitnest.catalog.util.SearchText.normalize(search);
+            String idText = norm.matches("\\d{1,18}") ? norm : "-";
+            Pageable pg = pageable(page, pageSize, Sort.unsorted());
+            String phonePat = digits == null ? "!" : "%" + digits + "%";
+            trainerPage = direction == Sort.Direction.ASC
+                    ? trainerRepository.searchAsc(gymId, pat, phonePat, idText, pg)
+                    : trainerRepository.searchDesc(gymId, pat, phonePat, idText, pg);
+        }
         String userLanguage = resolveUserLanguage();
-        List<GymTrainerResponseV2> items = trainerPage.getContent().stream()
-                .map(t -> toGymTrainerDtoV2(t, userLanguage))
-                .collect(Collectors.toList());
+        List<Trainer> content = trainerPage.getContent();
+        // Fixed query count per page: links, professions, translations (not per trainer).
+        Map<Long, List<Long>> lessonIds = new java.util.HashMap<>();
+        Map<Long, java.util.Set<Long>> categoryIds = new java.util.HashMap<>();
+        Map<String, String> tr = new java.util.HashMap<>();
+        Map<Long, String> professionNames = new java.util.HashMap<>();
+        if (!content.isEmpty()) {
+            List<Long> ids = content.stream().map(Trainer::getId).toList();
+            for (Object[] r : trainerRepository.findLessonAndCategoryLinks(ids)) {
+                Long tid = ((Number) r[0]).longValue();
+                lessonIds.computeIfAbsent(tid, k -> new java.util.ArrayList<>()).add(((Number) r[1]).longValue());
+                if (r[2] != null) categoryIds.computeIfAbsent(tid, k -> new java.util.LinkedHashSet<>()).add(((Number) r[2]).longValue());
+            }
+            List<Long> profIds = content.stream().map(t -> t.getProfession() == null ? null : t.getProfession().getId())
+                    .filter(java.util.Objects::nonNull).distinct().toList();
+            professionRepository.findAllById(profIds).forEach(pr -> professionNames.put(pr.getId(), pr.getName()));
+            if (userLanguage != null && !"AZ".equalsIgnoreCase(userLanguage)) {
+                String lang = userLanguage.toUpperCase();
+                translationRepository.findByEntityTypeAndEntityIdInAndLanguageCode("Trainer",
+                        ids.stream().map(String::valueOf).toList(), lang)
+                        .forEach(x -> tr.put("T" + x.getEntityId() + x.getFieldName(), x.getFieldValue()));
+                if (!profIds.isEmpty()) {
+                    translationRepository.findByEntityTypeAndEntityIdInAndLanguageCode("PROFESSION",
+                            profIds.stream().map(String::valueOf).toList(), lang)
+                            .forEach(x -> tr.put("P" + x.getEntityId() + x.getFieldName(), x.getFieldValue()));
+                }
+            }
+        }
+        List<GymTrainerResponseV2> items = content.stream().map(t -> {
+            ProfessionResponse prof = null;
+            if (t.getProfession() != null) {
+                Long pid = t.getProfession().getId();
+                String n = tr.get("P" + pid + "name");
+                prof = ProfessionResponse.builder().id(pid)
+                        .name(n != null && !n.isEmpty() ? n : professionNames.get(pid)).build();
+            }
+            String n = tr.get("T" + t.getId() + "name");
+            String sn = tr.get("T" + t.getId() + "surname");
+            return GymTrainerResponseV2.builder()
+                    .trainer_id(t.getId().toString())
+                    .name(n != null && !n.isEmpty() ? n : t.getName())
+                    .surname(sn != null && !sn.isEmpty() ? sn : t.getSurname())
+                    .profession(prof)
+                    .picture(t.getPicture())
+                    .phone(t.getPhone())
+                    .email(t.getEmail())
+                    .lessonTypeIds(lessonIds.getOrDefault(t.getId(), List.of()).stream().distinct().toList())
+                    .categoryIds(new java.util.ArrayList<>(categoryIds.getOrDefault(t.getId(), java.util.Set.of())))
+                    .build();
+        }).collect(Collectors.toList());
 
         return PaginatedResponse.<GymTrainerResponseV2>builder()
                 .items(items)
@@ -89,7 +157,7 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings", "admin-gyms"}, allEntries = true)
+    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings"}, allEntries = true)
     public void addTrainer(Long gymId, TrainerRequest request, MultipartFile photo) {
         az.fitnest.catalog.model.entity.Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
@@ -114,7 +182,7 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings", "admin-gyms"}, allEntries = true)
+    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings"}, allEntries = true)
     public void updateTrainer(Long gymId, Long trainerId, TrainerRequest request, MultipartFile photo) {
         Trainer trainer = trainerRepository.findById(trainerId)
                 .orElseThrow(() -> new ResourceNotFoundException("TRAINER_NOT_FOUND", "error.trainer_not_found"));
@@ -138,7 +206,7 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings", "admin-gyms"}, allEntries = true)
+    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings"}, allEntries = true)
     public void deleteTrainer(Long gymId, Long trainerId) {
         Trainer trainerToDelete = trainerRepository.findById(trainerId)
                 .orElseThrow(() -> new ResourceNotFoundException("TRAINER_NOT_FOUND", "error.trainer_not_found"));
@@ -213,7 +281,7 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings", "admin-gyms"}, allEntries = true)
+    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings"}, allEntries = true)
     protected void updateTrainerPhotoInternal(Long trainerId, String newUrl) {
         Trainer trainer = trainerRepository.findById(trainerId).get();
         trainer.setPicture(newUrl);
@@ -261,56 +329,6 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
                 .build();
     }
 
-    private GymTrainerResponseV2 toGymTrainerDtoV2(Trainer t, String language) {
-        ProfessionResponse professionDto = null;
-        if (t.getProfession() != null) {
-            String localizedName = translationService.getTranslatedValue("PROFESSION", String.valueOf(t.getProfession().getId()), "name", language);
-            if (localizedName == null || localizedName.isEmpty()) {
-                localizedName = t.getProfession().getName();
-            }
-            professionDto = ProfessionResponse.builder()
-                    .id(t.getProfession().getId())
-                    .name(localizedName)
-                    .build();
-        }
-
-        java.util.List<Long> lessonTypeIds = new java.util.ArrayList<>();
-        java.util.List<Long> categoryIds = new java.util.ArrayList<>();
-        if (t.getEnabledLessonTypes() != null) {
-            for (LessonType lt : t.getEnabledLessonTypes()) {
-                lessonTypeIds.add(lt.getId());
-                if (lt.getCategories() != null) {
-                    for (az.fitnest.catalog.model.entity.Category category : lt.getCategories()) {
-                        categoryIds.add(category.getId());
-                    }
-                }
-            }
-        }
-
-        java.util.List<Long> distinctCategoryIds = categoryIds.stream().distinct().collect(Collectors.toList());
-
-        String localizedName = translationService.getTranslatedValue("Trainer", String.valueOf(t.getId()), "name", language);
-        if (localizedName == null || localizedName.isEmpty()) {
-            localizedName = t.getName();
-        }
-        String localizedSurname = translationService.getTranslatedValue("Trainer", String.valueOf(t.getId()), "surname", language);
-        if (localizedSurname == null || localizedSurname.isEmpty()) {
-            localizedSurname = t.getSurname();
-        }
-
-        return GymTrainerResponseV2.builder()
-                .trainer_id(t.getId() != null ? t.getId().toString() : null)
-                .name(localizedName)
-                .surname(localizedSurname)
-                .profession(professionDto)
-                .picture(t.getPicture())
-                .phone(t.getPhone())
-                .email(t.getEmail())
-                .lessonTypeIds(lessonTypeIds)
-                .categoryIds(distinctCategoryIds)
-                .build();
-    }
-
     private Pageable pageable(int page, int size, Sort sort) {
         int safePage = Math.max(page, 1) - 1;
         int safeSize = Math.max(1, Math.min(size, 100));
@@ -326,7 +344,7 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings", "admin-gyms"}, allEntries = true)
+    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings"}, allEntries = true)
     public void toggleTrainerReservation(Long gymId, Long trainerId, boolean enabled, Long lessonId) {
         Trainer trainer = trainerRepository.findById(trainerId)
                 .orElseThrow(() -> new ResourceNotFoundException("TRAINER_NOT_FOUND", "error.trainer_not_found"));
@@ -411,7 +429,7 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings", "admin-gyms"}, allEntries = true)
+    @CacheEvict(cacheNames = {"gym-detail", "main-page-gyms", "gym-listings"}, allEntries = true)
     protected void addTrainersInternal(Long gymId, List<String> names, List<String> surnames, List<Long> professionIds,
                                       List<String> emails, List<String> phones, List<String> photoUrls, List<String> lessonTypesPerTrainer) {
         az.fitnest.catalog.model.entity.Gym gym = gymRepository.findById(gymId)

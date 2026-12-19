@@ -5,6 +5,7 @@ import az.fitnest.catalog.dto.request.*;
 import az.fitnest.catalog.dto.response.*;
 import az.fitnest.catalog.dto.response.StorageFileData;
 import az.fitnest.storage.grpc.DeleteFilesRequest;
+import io.grpc.Context;
 import az.fitnest.storage.grpc.DeleteFilesResponse;
 import az.fitnest.storage.grpc.DownloadFileRequest;
 import az.fitnest.storage.grpc.DownloadFileResponse;
@@ -141,15 +142,17 @@ public class StorageGrpcClient {
 
     public void downloadFile(String fileId, Consumer<DownloadFileResponse> observer) {
         DownloadFileRequest request = DownloadFileRequest.newBuilder().setFileId(fileId).build();
+        // Cancelled on every exit: an observer that stops early (not a picture, visitor gone) must close the RPC.
+        Context.CancellableContext context = Context.current().withCancellation();
         try {
-            this.blockingStub
+            context.run(() -> this.blockingStub
                     .withDeadlineAfter(streamDeadlineSeconds, TimeUnit.SECONDS)
                     .downloadFile(request)
-                    .forEachRemaining(response -> {
-                        observer.accept(response);
-                    });
+                    .forEachRemaining(observer));
         } catch (Exception e) {
             throw new RuntimeException("error.rpc_failed", e);
+        } finally {
+            context.cancel(null);
         }
     }
 }

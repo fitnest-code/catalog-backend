@@ -9,7 +9,6 @@ import az.fitnest.catalog.repository.GymImageRepository;
 import az.fitnest.catalog.repository.GymRepository;
 import az.fitnest.catalog.service.FileStorageService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
@@ -23,7 +22,6 @@ public class GymImageServiceImpl implements az.fitnest.catalog.service.GymImageS
     private final FileStorageService fileStorageService;
 
     @Transactional
-    @CacheEvict(cacheNames = {"gyms", "gymImages"}, key = "#gymId")
     public void updateCoverImageUrl(Long gymId, String url) {
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
@@ -35,7 +33,6 @@ public class GymImageServiceImpl implements az.fitnest.catalog.service.GymImageS
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gyms", "gymImages"}, key = "#gymId")
     public void deleteCoverImageUrl(Long gymId) {
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
@@ -47,7 +44,6 @@ public class GymImageServiceImpl implements az.fitnest.catalog.service.GymImageS
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gyms", "gymImages"}, key = "#gymId")
     public GymImageDto putGymImage(Long gymId, String imageName, String url) {
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
@@ -60,7 +56,6 @@ public class GymImageServiceImpl implements az.fitnest.catalog.service.GymImageS
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gyms", "gymImages"}, key = "#gymId")
     public GymImageDto uploadRoomImage(Long gymId, String roomName, MultipartFile file) {
         if (file == null || file.isEmpty()) {
             throw new BadRequestException("FILE_EMPTY", "error.file_empty");
@@ -83,7 +78,6 @@ public class GymImageServiceImpl implements az.fitnest.catalog.service.GymImageS
     }
 
     @Transactional
-    @CacheEvict(cacheNames = {"gyms", "gymImages"}, key = "#gymId")
     public void deleteRoomImage(Long gymId, Long imageId) {
         GymImage existing = gymImageRepository.findById(imageId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_IMAGE_NOT_FOUND", "error.gym_image_not_found"));

@@ -90,7 +90,7 @@ class GymReadServiceImplV4DetailAlignmentTest {
     when(gymRepository.findWithDetailsById(14L)).thenReturn(Optional.of(gym));
 
     HomeGymRuleService rules =
-        new HomeGymRuleService(packagePrices, mock(GymTimeSlotRuleRepository.class), order,
+        new HomeGymRuleService(packagePrices, mock(GymTimeSlotRuleRepository.class), new az.fitnest.catalog.service.PackageDirectory(order),
             mock(az.fitnest.catalog.repository.GymMembershipPolicyV4Repository.class));
     service = newService(rules);
   }
@@ -428,6 +428,7 @@ class GymReadServiceImplV4DetailAlignmentTest {
       } else if (t == GymRepository.class) args[i] = gymRepository;
       else if (t == OrderServiceGrpcClient.class) args[i] = order;
       else if (t == HomeGymRuleService.class) args[i] = rules;
+      else if (t == az.fitnest.catalog.service.PackageDirectory.class) args[i] = new az.fitnest.catalog.service.PackageDirectory(order);
       else if (t == GymMembershipPolicyV4Service.class) args[i] = policyService;
       else if (t == GymPackagePriceRepository.class) args[i] = packagePrices;
       else if (t == Executor.class) args[i] = (Executor) Runnable::run;

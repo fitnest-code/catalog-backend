@@ -61,8 +61,8 @@ public class GymTranslationWriter {
         if (customServices == null || customServices.isEmpty()) {
             return;
         }
-        // One query for all gym-specific services; predefined reference services are skipped.
-        Map<String, SupportedService> byName = supportedServiceRepository.findAllByGymId(gymId).stream()
+        // Services are shared by all gyms: the wizard's EN/RU names land on the shared row of that name.
+        Map<String, SupportedService> byName = supportedServiceRepository.findAllByGymIdIsNull().stream()
                 .filter(service -> service.getName() != null)
                 .collect(Collectors.toMap(
                         service -> service.getName().trim().toLowerCase(Locale.ROOT),

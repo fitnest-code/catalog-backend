@@ -57,6 +57,7 @@ import java.util.List;
 @Tag(name = "Gyms", description = "İdman zallarını idarə etmək və kəşf etmək üçün ucluqlar, o cümlədən paketlər, məşqçilər və istifadəçi rəyləri")
 public class GymController {
     private final GymReadService gymReadService;
+    private final az.fitnest.catalog.service.GymEntranceService gymEntranceService;
     private final GymWriteService gymWriteService;
     private final GymImageService gymImageService;
     private final GymReviewService gymReviewService;
@@ -81,7 +82,7 @@ public class GymController {
     @Operation(summary = "İdman zalı QR kod URL-ni əldə edin", description = "İdman zalının QR kod şəkli üçün yayım URL-ni qaytarır.")
     @ApiResponses(value = {@ApiResponse(responseCode = "200", description = "QR kod URL-i uğurla əldə edildi", content = {@Content(schema = @Schema(implementation = GymQrResponse.class))})})
     public ResponseEntity<GymQrResponse> getGymQrUrl(@Parameter(description = "İdman zalının ID-si") @PathVariable Long gymId) {
-        String qrCodeUrl = this.gymReadService.getGymQrUrl(gymId);
+        String qrCodeUrl = this.gymEntranceService.getGymQrUrl(gymId);
         return ResponseEntity.ok(new GymQrResponse(qrCodeUrl));
     }
 
@@ -178,7 +179,7 @@ public class GymController {
             @RequestParam(value = "qrScanId", required = false) String qrScanId,
             @org.springframework.web.bind.annotation.RequestHeader(value = "User-Agent", required = false) String userAgent) {
         try {
-            var response = gymReadService.scanGymQrEntrance(principal, qrCodeValue, lat, lng, userAgent,
+            var response = gymEntranceService.scanGymQrEntrance(principal, qrCodeValue, lat, lng, userAgent,
                     confirmation, confirmationToken, qrScanId);
             if ("CONFIRMATION_REQUIRED".equals(response.decision())
                     || "QR_SCAN_CONFLICT".equals(response.decision())) {
@@ -213,7 +214,7 @@ public class GymController {
     })
     public ResponseEntity<GymEntranceEligibilityResponse> checkGymEntranceEligibility(
             @AuthenticationPrincipal Object principal) {
-        var response = gymReadService.checkGymEntranceEligibility(principal);
+        var response = gymEntranceService.checkGymEntranceEligibility(principal);
         return ResponseEntity.ok(response);
     }
 

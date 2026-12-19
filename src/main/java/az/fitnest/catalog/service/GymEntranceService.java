@@ -6,9 +6,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public interface GymEntranceService {
-    GymEntranceResponse checkProximity(Double lat, Double lng, Long gymId);
     
-    boolean checkGymEntranceEligibilitySimple(Object principal);
     
     String getGymQrUrl(Long gymId);
     
@@ -33,6 +31,7 @@ public interface GymEntranceService {
     GymEntranceEligibilityResponse checkGymEntranceEligibility(Object principal);
     
     List<AdminQrScanHistoryResponse> getUserQrScanHistoryAdmin(Long userId, String query, String sort);
+    PaginatedResponse<AdminQrScanHistoryResponse> getUserQrScanHistoryAdminPage(Long userId, String query, String sort, int page, int size);
     
     GymAnalyticsResponse getGymAnalytics(Long gymId, LocalDateTime startDate, LocalDateTime endDate, String status, String sort, int page, int pageSize);
 

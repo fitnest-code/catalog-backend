@@ -22,6 +22,7 @@ import az.fitnest.catalog.model.entity.GymCategoryPackagePrice;
 import az.fitnest.catalog.model.entity.GymPackagePrice;
 import az.fitnest.catalog.repository.GymCategoryPackagePriceRepository;
 import az.fitnest.catalog.repository.GymPackagePriceRepository;
+import az.fitnest.catalog.service.homegym.HomeGymRuleService;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -40,12 +41,19 @@ class CategoryEntryPriceResolverTest {
     private GymCategoryPackagePriceRepository categoryPrices;
     private GymPackagePriceRepository gymPrices;
     private CategoryEntryPriceResolver resolver;
+    private final HomeGymRuleService rules = mock(HomeGymRuleService.class);
+    private static final Long GOLD = 1203L;
+    private static final Long PLATINUM = 1204L;
 
     @BeforeEach
     void setUp() {
         categoryPrices = mock(GymCategoryPackagePriceRepository.class);
         gymPrices = mock(GymPackagePriceRepository.class);
-        resolver = new CategoryEntryPriceResolver(categoryPrices, gymPrices);
+        resolver = new CategoryEntryPriceResolver(categoryPrices, gymPrices, rules);
+        // Gold covers Bronze; Platinum is out of reach.
+        when(rules.packageContext(BRONZE)).thenReturn(new HomeGymRuleService.PackageContext(BRONZE, "Bronze", 1, List.of(BRONZE)));
+        when(rules.packageContext(GOLD)).thenReturn(new HomeGymRuleService.PackageContext(GOLD, "Gold", 3, List.of(BRONZE, GOLD)));
+        when(rules.packageContext(PLATINUM)).thenReturn(new HomeGymRuleService.PackageContext(PLATINUM, "Platinum", 4, List.of(BRONZE, GOLD, PLATINUM)));
     }
 
     @Test
@@ -69,10 +77,8 @@ class CategoryEntryPriceResolverTest {
         GymCategoryPackagePrice row = GymCategoryPackagePrice.builder()
                 .gym(gym).categoryId(GYM_SUB).packageId(BRONZE)
                 .singlePrice(18.5).unlimitedPrice(140.0).effectiveFrom(EPOCH).build();
-        when(categoryPrices
-                        .findFirstByGymIdAndCategoryIdAndPackageIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
-                                eq(GYM_ID), eq(GYM_SUB), eq(BRONZE), any(LocalDate.class)))
-                .thenReturn(Optional.of(row));
+        when(categoryPrices.findLatestByGymAndCategories(eq(GYM_ID), eq(List.of(GYM_SUB)), any(LocalDate.class)))
+                .thenReturn(List.of(row));
 
         var prices = resolver.resolve(gym, BRONZE, GYM_SUB);
 
@@ -86,12 +92,34 @@ class CategoryEntryPriceResolverTest {
     @Test
     void subcategoryWithoutPriceRowFailsInsteadOfFallingBackToMainPrice() {
         Gym gym = mixedGym();
-        when(categoryPrices
-                        .findFirstByGymIdAndCategoryIdAndPackageIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
-                                any(), any(), any(), any()))
-                .thenReturn(Optional.empty());
+        when(categoryPrices.findLatestByGymAndCategories(any(), any(), any())).thenReturn(List.of());
 
         assertReason("CATEGORY_PRICE_NOT_CONFIGURED", () -> resolver.resolve(gym, BRONZE, GYM_SUB));
+    }
+
+    @Test
+    void subcategoryPriceFollowsThePackageHierarchy() {
+        Gym gym = mixedGym();
+        when(categoryPrices.findLatestByGymAndCategories(any(), any(), any())).thenReturn(List.of(
+                subPrice(BRONZE, 5.0), subPrice(GOLD, 8.0), subPrice(PLATINUM, null)));
+
+        assertEquals(5.0, resolver.resolve(gym, BRONZE, GYM_SUB).singlePrice());
+        assertEquals(8.0, resolver.resolve(gym, GOLD, GYM_SUB).singlePrice());
+        // Platinum's own price is empty: the highest lower tier applies, not a free entry.
+        assertEquals(8.0, resolver.resolve(gym, PLATINUM, GYM_SUB).singlePrice());
+    }
+
+    @Test
+    void subcategoryPricedOnlyForAHigherPackageIsRefused() {
+        when(categoryPrices.findLatestByGymAndCategories(any(), any(), any()))
+                .thenReturn(List.of(subPrice(GOLD, 8.0), subPrice(BRONZE, null)));
+
+        assertReason("CATEGORY_PRICE_NOT_CONFIGURED", () -> resolver.resolve(mixedGym(), BRONZE, GYM_SUB));
+    }
+
+    private static GymCategoryPackagePrice subPrice(Long packageId, Double single) {
+        return GymCategoryPackagePrice.builder().categoryId(GYM_SUB).packageId(packageId)
+                .singlePrice(single).effectiveFrom(EPOCH).build();
     }
 
     @Test

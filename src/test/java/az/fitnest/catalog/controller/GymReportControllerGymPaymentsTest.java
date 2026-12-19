@@ -40,8 +40,16 @@ class GymReportControllerGymPaymentsTest {
     @Mock
     private AppQrCodeService appQrCodeService;
 
-    @InjectMocks
     private GymReportController controller;
+
+    @org.junit.jupiter.api.BeforeEach
+    void setUp() {
+        controller = new GymReportController(
+                new az.fitnest.catalog.service.admin.GymReportService(
+                        gymEntranceHistoryRepository, gymRepository, gymPackagePriceRepository,
+                        new az.fitnest.catalog.service.PackageDirectory(orderServiceGrpcClient)),
+                appQrCodeService);
+    }
 
     @Test
     void gymPayments_usesEntryPriceTierNotMemberPackage() {

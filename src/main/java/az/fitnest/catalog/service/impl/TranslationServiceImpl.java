@@ -25,17 +25,8 @@ public class TranslationServiceImpl implements TranslationService {
     private static final String[] RESPONSE_CACHES = {
             "translations",
             "gym-detail",
-            "gymDetails",
             "main-page-gyms",
-            "gym-listings",
-            "admin-gyms",
-            "landing-gyms",
-            "landing-home-gyms",
-            "landing-gym-detail",
-            "landing-gym-filters",
-            "landing-gyms-v2",
-            "landing-gym-detail-v2",
-            "landing-gym-filters-v2"
+            "gym-listings"
     };
 
     private final TranslationRepository translationRepository;

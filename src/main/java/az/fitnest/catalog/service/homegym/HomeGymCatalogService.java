@@ -48,7 +48,8 @@ public class HomeGymCatalogService {
         Long packageId = context.getPackageId() > 0 ? context.getPackageId() : null;
         HomeGymRuleService.PackageContext packageContext = ruleService.packageContext(packageId);
         List<Long> packageIds = ruleService.eligiblePackageIds(packageId);
-        String searchKey = q != null && !q.isBlank() ? q.trim() : null;
+        // Folded %pattern% (case and Azerbaijani letters ignored, LIKE wildcards escaped).
+        String searchKey = az.fitnest.catalog.util.SearchText.likePattern(q);
 
         Pageable pageable = PageRequest.of(safePage - 1, safeSize);
         Page<Long> idPage;

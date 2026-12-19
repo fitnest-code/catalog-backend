@@ -10,7 +10,6 @@ import az.fitnest.catalog.dto.request.GymCreateStep6Request;
 import az.fitnest.catalog.dto.request.GymCreateStep7Request;
 import az.fitnest.catalog.dto.request.GymSubscriptionBenefitsUpdateRequest;
 import az.fitnest.catalog.dto.request.SupportedServiceRequest;
-import az.fitnest.catalog.dto.response.CheckInResponse;
 import az.fitnest.catalog.dto.response.GeocodingResponse;
 import az.fitnest.catalog.dto.response.GymCreateStep1Response;
 import az.fitnest.catalog.dto.response.SupportedServiceResponse;
@@ -32,8 +31,6 @@ public interface GymWriteService {
     void deleteGym(Long gymId);
 
     boolean toggleSave(Object principal, Long gymId);
-
-    CheckInResponse checkIn(Object principal, Long gymId);
 
     void addRoomImages(Long gymId, List<String> roomNames, List<MultipartFile> files);
 
@@ -100,8 +97,6 @@ public interface GymWriteService {
     void updateGymAdmin(Long gymId, Long adminId, GymAdminUpdateRequest request);
 
     void deleteGymAdmin(Long gymId, Long adminId);
-
-    void updateReservationStatusAdmin(Long reservationId, az.fitnest.catalog.model.enums.ReservationStatus status, String reason);
 
     void addLessonHourAdmin(Long gymId, az.fitnest.catalog.dto.request.LessonHourRequest request);
 

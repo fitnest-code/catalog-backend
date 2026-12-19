@@ -9,7 +9,10 @@ import az.fitnest.catalog.repository.GymPackagePriceRepository;
 import az.fitnest.catalog.service.homegym.HomeGymRuleService;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -30,6 +33,7 @@ public class CategoryEntryPriceResolver {
 
     private final GymCategoryPackagePriceRepository categoryPrices;
     private final GymPackagePriceRepository gymPrices;
+    private final HomeGymRuleService homeGymRuleService;
 
     public record Prices(Double singlePrice, Double monthlyPrice, Long categoryId, boolean fromSubcategoryTable) {}
 
@@ -91,10 +95,9 @@ public class CategoryEntryPriceResolver {
         }
 
         if (effectiveCategory != null && subs.contains(effectiveCategory)) {
-            Optional<GymCategoryPackagePrice> row =
-                    categoryPrices
-                            .findFirstByGymIdAndCategoryIdAndPackageIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
-                                    gym.getId(), effectiveCategory, packageId, today);
+            Optional<GymCategoryPackagePrice> row = subcategoryPrice(
+                    categoryPrices.findLatestByGymAndCategories(gym.getId(), List.of(effectiveCategory), today),
+                    homeGymRuleService.packageContext(packageId));
             if (row.isEmpty()) {
                 throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CATEGORY_PRICE_NOT_CONFIGURED");
             }
@@ -119,6 +122,20 @@ public class CategoryEntryPriceResolver {
             }
         }
         return new Prices(0.0, 0.0, effectiveCategory, false);
+    }
+
+    /**
+     * Price row that covers the subscriber: their own package, else the highest lower tier, like main-category
+     * tariffs. A row without a single price is not an offer (admin left the field empty).
+     */
+    public Optional<GymCategoryPackagePrice> subcategoryPrice(
+            Collection<GymCategoryPackagePrice> latestRows, HomeGymRuleService.PackageContext context) {
+        return latestRows.stream()
+                .filter(p -> p.getSinglePrice() != null
+                        && context.eligiblePackageIds().contains(p.getPackageId()))
+                .max(Comparator
+                        .comparing((GymCategoryPackagePrice p) -> p.getPackageId().equals(context.packageId()))
+                        .thenComparing(p -> homeGymRuleService.packageContext(p.getPackageId()).rank()));
     }
 
     private static Double nz(Double v) {

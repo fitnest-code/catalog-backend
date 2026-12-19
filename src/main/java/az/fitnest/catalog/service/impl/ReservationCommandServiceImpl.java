@@ -46,10 +46,9 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
     private final CancellationReasonService reasonService;
     private final ReservationRuleRepository ruleRepository;
     private final OrderServiceGrpcClient orderServiceClient;
-    private final GymAdminRepository gymAdminRepository;
-    private final NotificationsServiceGrpcClient notificationsServiceClient;
+    private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
+    private final az.fitnest.catalog.service.CatalogNotifications catalogNotifications;
     private final TranslationService translationService;
-    private final UserServiceGrpcClient userServiceGrpcClient;
 
     @Transactional
     public Reservation createReservation(Long userId, Long gymId, Long categoryId, Long lessonId, Long trainerId, Long sessionId) {
@@ -127,7 +126,7 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
 
         auditService.log(reservation.getId(), userId, "CREATE", null, "PENDING", null);
 
-        sendReservationNotificationToAdmins(reservation);
+        catalogNotifications.newReservationForGymAdmins(reservation);
 
         return reservation;
     }
@@ -169,25 +168,37 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
 
     @Transactional
     public void updateReservationStatus(Long reservationId, ReservationStatusUpdateRequest request) {
+        updateReservationStatus(reservationId, request.getStatus(), null);
+    }
+
+    @Override
+    @Transactional
+    public void updateReservationStatus(Long reservationId, ReservationStatus status, String reason) {
         Reservation reservation = reservationRepository.findById(reservationId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
 
-        verifyReservationGymAccess(reservation.getGym().getId());
+        adminGymAccess.requireStaff(reservation.getGym().getId());
 
         String oldStatus = reservation.getStatus().name();
-        reservation.setStatus(request.getStatus());
+        reservation.setStatus(status);
+        if (status == ReservationStatus.CANCELLED || status == ReservationStatus.REJECTED) {
+            reservation.setCancelReasonText(reason);
+            reservation.setCancelledAt(LocalDateTime.now());
+        } else if (status == ReservationStatus.APPROVED) {
+            reservation.setApprovedAt(LocalDateTime.now());
+        }
         reservation = reservationRepository.save(reservation);
 
         if (!Boolean.TRUE.equals(reservation.getAttended()) &&
             (oldStatus.equals(ReservationStatus.APPROVED.name()) || oldStatus.equals(ReservationStatus.PENDING.name())) &&
-            (request.getStatus() == ReservationStatus.CANCELLED || request.getStatus() == ReservationStatus.REJECTED)) {
+            (status == ReservationStatus.CANCELLED || status == ReservationStatus.REJECTED)) {
             orderServiceClient.restoreSession(reservation.getUserId());
         }
 
-        auditService.log(reservationId, null, "UPDATE_STATUS", oldStatus, request.getStatus().name(), "Admin update");
+        auditService.log(reservationId, null, "UPDATE_STATUS", oldStatus, status.name(), "Admin update");
 
-        if (request.getStatus() == ReservationStatus.REJECTED || request.getStatus() == ReservationStatus.APPROVED) {
-            sendStatusUpdateNotificationToUser(reservation, request.getStatus(), null);
+        if (status == ReservationStatus.REJECTED || status == ReservationStatus.APPROVED) {
+            catalogNotifications.reservationDecided(reservation, status, reason);
         }
     }
 
@@ -196,7 +207,7 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
         Reservation reservation = reservationRepository.findById(reservationId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
 
-        verifyReservationGymAccess(reservation.getGym().getId());
+        adminGymAccess.requireStaff(reservation.getGym().getId());
 
         if (reservation.getStatus() != ReservationStatus.PENDING) {
             throw new BadRequestException("INVALID_STATUS", "error.reservation_not_pending");
@@ -209,7 +220,7 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
 
         auditService.log(reservationId, null, "APPROVE", oldStatus, "APPROVED", "Admin approval");
 
-        sendStatusUpdateNotificationToUser(reservation, ReservationStatus.APPROVED, null);
+        catalogNotifications.reservationDecided(reservation, ReservationStatus.APPROVED, null);
     }
 
     @Transactional
@@ -217,7 +228,7 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
         Reservation reservation = reservationRepository.findById(reservationId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
 
-        verifyReservationGymAccess(reservation.getGym().getId());
+        adminGymAccess.requireStaff(reservation.getGym().getId());
 
         if (reservation.getStatus() != ReservationStatus.PENDING) {
             throw new BadRequestException("INVALID_STATUS", "error.reservation_not_pending");
@@ -235,108 +246,7 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
 
         auditService.log(reservationId, null, "REJECT", oldStatus, "REJECTED", reason);
 
-        sendStatusUpdateNotificationToUser(reservation, ReservationStatus.REJECTED, reason);
-    }
-
-    private void sendStatusUpdateNotificationToUser(Reservation reservation, ReservationStatus newStatus, String reason) {
-        if (reservation == null || reservation.getUserId() == null) {
-            return;
-        }
-        final Long userId = reservation.getUserId();
-        final String gymName = reservation.getGym() != null ? reservation.getGym().getName() : "";
-        final String lessonName = reservation.getLessonType() != null ? reservation.getLessonType() :
-                (reservation.getCategory() != null ? reservation.getCategory().getName() : "Məşq");
-        
-        // Resolve user language preference from UserServiceGrpcClient
-        String userLang = "AZ";
-        try {
-            az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(userId);
-            if (user != null && user.getLanguage() != null && !user.getLanguage().isEmpty()) {
-                userLang = user.getLanguage().toUpperCase();
-            }
-        } catch (Exception e) {
-            // Ignored
-        }
-
-        final String title;
-        final String body;
-
-        if (newStatus == ReservationStatus.REJECTED) {
-            // Manual translations only: gym rejection reasons stay in AZ;
-            // EN/RU push copy comes from admin-provided templates.
-            String targetReason = reason;
-
-            switch (userLang) {
-                case "EN":
-                    title = "Reservation Not Approved";
-                    if (targetReason != null && !targetReason.trim().isEmpty()) {
-                        body = String.format("%s - %s reservation was not approved. Reason: %s", gymName, lessonName, targetReason);
-                    } else {
-                        body = String.format("%s - %s reservation was not approved.", gymName, lessonName);
-                    }
-                    break;
-                case "RU":
-                    title = "Бронирование отклонено";
-                    if (targetReason != null && !targetReason.trim().isEmpty()) {
-                        body = String.format("%s - %s ваше бронирование не одобрено. Причина: %s", gymName, lessonName, targetReason);
-                    } else {
-                        body = String.format("%s - %s ваше бронирование не одобрено.", gymName, lessonName);
-                    }
-                    break;
-                case "AZ":
-                default:
-                    title = "Rezervasiya təsdiq edilmədi";
-                    if (targetReason != null && !targetReason.trim().isEmpty()) {
-                        body = String.format("%s - %s rezervasiyanız təsdiq edilmədi. Səbəb: %s", gymName, lessonName, targetReason);
-                    } else {
-                        body = String.format("%s - %s rezervasiyanız təsdiq edilmədi.", gymName, lessonName);
-                    }
-                    break;
-            }
-        } else if (newStatus == ReservationStatus.APPROVED) {
-            switch (userLang) {
-                case "EN":
-                    title = "Reservation Confirmed";
-                    body = String.format("Your reservation for %s - %s has been successfully confirmed!", gymName, lessonName);
-                    break;
-                case "RU":
-                    title = "Бронирование подтверждено";
-                    body = String.format("Ваше бронирование %s - %s успешно подтверждено!", gymName, lessonName);
-                    break;
-                case "AZ":
-                default:
-                    title = "Rezervasiya təsdiqləndi";
-                    body = String.format("%s - %s rezervasiyanız uğurla təsdiqləndi!", gymName, lessonName);
-                    break;
-            }
-        } else {
-            return; // Only notify for approval and rejection
-        }
-
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(
-                new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        CompletableFuture.runAsync(() -> {
-                            try {
-                                notificationsServiceClient.sendPushNotification(userId, title, body);
-                            } catch (Exception e) {
-                                // Ignore to avoid breaking execution
-                            }
-                        });
-                    }
-                }
-            );
-        } else {
-            CompletableFuture.runAsync(() -> {
-                try {
-                    notificationsServiceClient.sendPushNotification(userId, title, body);
-                } catch (Exception e) {
-                    // Ignore
-                }
-            });
-        }
+        catalogNotifications.reservationDecided(reservation, ReservationStatus.REJECTED, reason);
     }
 
     @Transactional
@@ -382,53 +292,6 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
         translationService.copyAzForProperNouns("RESERVATION_RULE", String.valueOf(rule.getId()), "description", request.getHtmlContent());
     }
 
-    private void sendReservationNotificationToAdmins(Reservation reservation) {
-        if (reservation == null || reservation.getGym() == null) {
-            return;
-        }
-        final Long gymId = reservation.getGym().getId();
-        final String gymName = reservation.getGym().getName();
-        final String lessonName = reservation.getLessonType() != null ? reservation.getLessonType() :
-                (reservation.getCategory() != null ? reservation.getCategory().getName() : "Dərs");
-        final String dateStr = reservation.getReservationDate() != null && reservation.getReservationDate().getDate() != null
-                ? reservation.getReservationDate().getDate().toString() : "";
-        final String timeStr = reservation.getReservationDate() != null && reservation.getReservationDate().getStartTime() != null
-                ? reservation.getReservationDate().getStartTime().toString() : "";
-        
-        final String title = "Yeni Rezervasiya";
-        final String body = String.format("Yeni rezervasiya: %s - %s (%s %s)", gymName, lessonName, dateStr, timeStr);
-
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(
-                new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        triggerNotificationAsync(gymId, title, body);
-                    }
-                }
-            );
-        } else {
-            triggerNotificationAsync(gymId, title, body);
-        }
-    }
-
-    private void triggerNotificationAsync(Long gymId, String title, String body) {
-        CompletableFuture.runAsync(() -> {
-            try {
-                List<GymAdmin> admins = gymAdminRepository.findByGymId(gymId);
-                if (admins != null) {
-                    for (GymAdmin admin : admins) {
-                        if (admin.getUserId() != null) {
-                            notificationsServiceClient.sendPushNotification(admin.getUserId(), title, body);
-                        }
-                    }
-                }
-            } catch (Exception e) {
-                // Ignore to avoid breaking execution
-            }
-        });
-    }
-
     /**
      * A lesson type may belong to several categories; prefer the one that is
      * actually assigned to the gym.
@@ -443,18 +306,4 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
                 .orElse(lessonType.getCategories().iterator().next());
     }
 
-    private void verifyReservationGymAccess(Long gymId) {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) {
-            throw new az.fitnest.catalog.exception.UnauthorizedException("Unauthorized");
-        }
-        boolean isAdmin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (isAdmin) {
-            return;
-        }
-        Long userId = az.fitnest.catalog.util.UserContext.getCurrentUserId();
-        if (userId == null || !gymAdminRepository.existsByGymIdAndUserId(gymId, userId)) {
-            throw new az.fitnest.catalog.exception.ForbiddenException("You do not have access to this gym");
-        }
-    }
 }

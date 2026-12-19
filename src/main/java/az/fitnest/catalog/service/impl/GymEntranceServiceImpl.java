@@ -1,9 +1,11 @@
 package az.fitnest.catalog.service.impl;
 
+import az.fitnest.catalog.util.SqlValues;
+
 import az.fitnest.catalog.client.OrderServiceGrpcClient;
-import az.fitnest.catalog.client.StorageGrpcClient;
 import az.fitnest.catalog.client.UserServiceGrpcClient;
 import az.fitnest.catalog.dto.PaginatedResponse;
+import az.fitnest.catalog.util.SearchText;
 import az.fitnest.catalog.dto.response.*;
 import az.fitnest.catalog.exception.BadRequestException;
 import az.fitnest.catalog.exception.ForbiddenException;
@@ -15,6 +17,7 @@ import az.fitnest.catalog.repository.*;
 import az.fitnest.catalog.service.GymEntranceService;
 import az.fitnest.catalog.service.GymQrCodeService;
 import az.fitnest.catalog.service.visithistory.VisitAttemptEventPublisher;
+import az.fitnest.catalog.util.GeoDistance;
 import az.fitnest.catalog.util.PlatformUtil;
 import az.fitnest.catalog.util.UserContext;
 import lombok.RequiredArgsConstructor;
@@ -32,26 +35,21 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@lombok.extern.slf4j.Slf4j
 @Service
 @RequiredArgsConstructor
 public class GymEntranceServiceImpl implements GymEntranceService {
 
-    private static final java.util.concurrent.ConcurrentHashMap<Long, String> PACKAGE_NAME_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
-    static {
-        PACKAGE_NAME_CACHE.put(1L, "Bronze");
-        PACKAGE_NAME_CACHE.put(2L, "Silver");
-        PACKAGE_NAME_CACHE.put(3L, "Gold");
-        PACKAGE_NAME_CACHE.put(4L, "Platinum");
-    }
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
 
     private final GymRepository gymRepository;
     private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
-    private final GymAdminRepository gymAdminRepository;
+    private final az.fitnest.catalog.service.admin.AdminGymAccess adminGymAccess;
     private final az.fitnest.catalog.repository.CategoryRepository categoryRepository;
     private final ReservationRepository reservationRepository;
     private final OrderServiceGrpcClient orderServiceGrpcClient;
     private final UserServiceGrpcClient userServiceGrpcClient;
-    private final StorageGrpcClient storageGrpcClient;
     private final GymQrCodeService gymQrCodeService;
     private final MessageSource messageSource;
     private final az.fitnest.catalog.service.TranslationService translationService;
@@ -96,75 +94,18 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         return gym.getName();
     }
 
-    private double calculateDistanceRaw(double lat1, double lng1, double lat2, double lng2) {
-        double dLat = Math.toRadians(lat2 - lat1);
-        double dLng = Math.toRadians(lng2 - lng1);
-        double a = Math.sin(dLat / 2.0) * Math.sin(dLat / 2.0) +
-                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
-                        Math.sin(dLng / 2.0) * Math.sin(dLng / 2.0);
-        return 6371.0 * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
-    }
-
-    private void verifyGymOwnership(Long gymId) {
-        org.springframework.security.core.Authentication auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) {
-            throw new UnauthorizedException("Unauthorized");
-        }
-        boolean isAdmin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (isAdmin) {
-            return;
-        }
-        Long userId = UserContext.getCurrentUserId();
-        if (userId == null || !gymAdminRepository.existsByGymIdAndUserId(gymId, userId)) {
-            throw new ForbiddenException("You do not have access to this gym");
+    /** One batched lookup for a list of history rows; users that cannot be resolved are simply absent. */
+    private Map<Long, az.fitnest.catalog.client.CachedUser> usersOf(List<GymEntranceHistory> rows) {
+        try {
+            return userServiceGrpcClient.getUsersByIds(
+                    rows.stream().map(GymEntranceHistory::getUserId).filter(java.util.Objects::nonNull).distinct().toList());
+        } catch (Exception e) {
+            return Map.of();
         }
     }
 
-    private int getPackageRank(String packageName) {
-        if (packageName == null) {
-            return 0;
-        }
-        String lower = packageName.toLowerCase();
-        if (lower.contains("platinum")) {
-            return 4;
-        }
-        if (lower.contains("gold")) {
-            return 3;
-        }
-        if (lower.contains("silver")) {
-            return 2;
-        }
-        if (lower.contains("bronze")) {
-            return 1;
-        }
-        return 0;
-    }
-
-    private boolean isWithinWorkingHours(Gym gym, String gender) {
-        boolean noHours = (gym.getGeneralWorkHours() == null || gym.getGeneralWorkHours().isEmpty()) &&
-                (gym.getWorkHoursMan() == null || gym.getWorkHoursMan().isEmpty()) &&
-                (gym.getWorkHoursWoman() == null || gym.getWorkHoursWoman().isEmpty());
-
-        if (noHours) {
-            return true;
-        }
-
-        LocalDateTime now = LocalDateTime.now(ZoneId.of("Asia/Baku"));
-        java.time.DayOfWeek today = now.getDayOfWeek();
-        java.time.LocalTime currentTime = now.toLocalTime();
-
-        boolean allowedInGeneral = isTimeWithinSlots(gym.getGeneralWorkHours(), today, currentTime);
-        if (allowedInGeneral) {
-            return true;
-        }
-
-        if ("MALE".equalsIgnoreCase(gender)) {
-            return isTimeWithinSlots(gym.getWorkHoursMan(), today, currentTime);
-        } else if ("FEMALE".equalsIgnoreCase(gender)) {
-            return isTimeWithinSlots(gym.getWorkHoursWoman(), today, currentTime);
-        }
-
-        return false;
+    private Double calculateDistanceMeters(Double lat1, Double lng1, Double lat2, Double lng2) {
+        return GeoDistance.distanceMeters(lat1, lng1, lat2, lng2);
     }
 
     private boolean isTimeWithinSlots(java.util.Collection<GymWorkHour> slots, java.time.DayOfWeek today, java.time.LocalTime currentTime) {
@@ -231,98 +172,15 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public GymEntranceResponse checkProximity(Double lat, Double lng, Long gymId) {
-        Gym gym = gymRepository.findById(gymId)
-                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-        Address address = gym.getAddress();
-        if (address == null || address.getLatitude() == null || address.getLongitude() == null) {
-            return GymEntranceResponse.builder()
-                    .allowed(false)
-                    .build();
-        }
-        double distance = calculateDistanceRaw(lat, lng, address.getLatitude(), address.getLongitude());
-        double allowedRadiusKm = 0.2;
-        if (distance > allowedRadiusKm) {
-            return GymEntranceResponse.builder()
-                    .allowed(false)
-                    .build();
-        }
-        return GymEntranceResponse.builder()
-                .allowed(true)
-                .build();
-    }
-
-    private static final java.util.Set<String> FROZEN_STATUSES = java.util.Set.of(
-            "frozen", "dondurulub", "donmuş", "donmus", "заморожен", "■■■■■■■■■");
-
-    private boolean isSubscriptionStatusFrozen(String status) {
-        if (status == null || status.isEmpty()) {
-            return false;
-        }
-        return FROZEN_STATUSES.contains(status.toLowerCase().trim());
-    }
-
-    /**
-     * Check if a subscription status from the order-backend gRPC service represents an active subscription.
-     * The gRPC response may contain translated status values (e.g. "Aktiv" in AZ, "Активный" in RU)
-     * or special statuses like "last_7_days" or "changed", all of which mean the subscription IS active.
-     * Only "none", "cancelled", "expired" (case-insensitive) mean NOT active.
-     */
-    private boolean isSubscriptionStatusActive(String status) {
-        if (status == null || status.isEmpty()) return false;
-        String lower = status.toLowerCase().trim();
-        if (isSubscriptionStatusFrozen(lower)) return false;
-        return !lower.equals("none") && !lower.equals("cancelled") && !lower.equals("expired");
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public boolean checkGymEntranceEligibilitySimple(Object principal) {
-        Long userId = UserContext.extractUserId(principal);
-        if (userId == null) {
-            throw new IllegalArgumentException("error.unauthorized");
-        }
-        az.fitnest.order.grpc.ActiveSubscriptionResponse subResp;
-        try {
-            subResp = orderServiceGrpcClient.getActiveSubscription(userId);
-        } catch (Exception e) {
-            throw new IllegalStateException("error.subscription_fetch_failed");
-        }
-        String status = subResp.getSubscriptionStatus();
-        if (!isSubscriptionStatusActive(status)) {
-            return false;
-        }
-        int visitLimitRemaining = subResp.getRemainingLimit();
-        return visitLimitRemaining > 0 || subResp.getHomeGymMode();
-    }
-
-    @Override
     @Transactional
     public String getGymQrUrl(Long gymId) {
         Gym gym = gymRepository.findById(gymId).orElseThrow(() ->
                 new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
 
         String qrCodeUrl = gym.getQrCodeUrl();
-        boolean needsRegenerate = false;
-
-        if (qrCodeUrl == null || qrCodeUrl.trim().isEmpty() || qrCodeUrl.contains("PENDING") || qrCodeUrl.contains("/qr") ||
-                gym.getQrCodeValue() == null || !gym.getQrCodeValue().equals(gymId.toString())) {
-            needsRegenerate = true;
-        } else {
-            try {
-                String fileId = qrCodeUrl;
-                if (qrCodeUrl.contains("/stream/")) {
-                    fileId = qrCodeUrl.substring(qrCodeUrl.lastIndexOf("/stream/") + 8);
-                } else if (qrCodeUrl.contains("/")) {
-                    fileId = qrCodeUrl.substring(qrCodeUrl.lastIndexOf("/") + 1);
-                }
-                storageGrpcClient.downloadFile(fileId, response -> {});
-            } catch (Exception e) {
-                needsRegenerate = true;
-            }
-        }
-
+        // The QR only encodes the gym id, so a stored file for this id never goes stale: no storage round trip per call.
+        boolean needsRegenerate = qrCodeUrl == null || qrCodeUrl.trim().isEmpty() || qrCodeUrl.contains("PENDING")
+                || qrCodeUrl.contains("/qr") || !gymId.toString().equals(gym.getQrCodeValue());
         if (needsRegenerate) {
             qrCodeUrl = gymQrCodeService.generateAndSaveQrCodeSync(gymId);
         }
@@ -363,6 +221,10 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
         LocalDateTime scanMoment = LocalDateTime.now(ZoneId.of("Asia/Baku"));
+        Address gymAddressRef = gym.getAddress();
+        Double scanDistanceMeters = calculateDistanceMeters(lat, lng,
+                gymAddressRef == null ? null : gymAddressRef.getLatitude(),
+                gymAddressRef == null ? null : gymAddressRef.getLongitude());
 
         boolean allowed = true;
         String reason = null;
@@ -386,6 +248,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         String homeGymName = null;
         String availableHours = null;
         String packageName = null;
+        long subscriptionId = 0;
+        int totalLimit = 0;
+        GymEntranceHistory firstEntry = null;
 
         Double amount = 0.0;
         // Subcategory price override for the order check-in; stays null for classic / main-category scans
@@ -403,14 +268,14 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 az.fitnest.order.grpc.ActiveSubscriptionResponse subResp =
                         orderServiceGrpcClient.getActiveSubscription(userId);
                 String subStatus = subResp.getSubscriptionStatus();
-                if (isSubscriptionStatusFrozen(subStatus)) {
+                if (az.fitnest.catalog.util.SubscriptionStatusRule.isFrozen(subStatus)) {
                     allowed = false;
                     reason = "SUBSCRIPTION_FROZEN";
                     decision = "SUBSCRIPTION_FROZEN";
                     messageKey = "error.subscription_frozen";
                     rejectAttempt(userId, gym, packageName, qrScanId,
                             VisitAttemptEventPublisher.SUBSCRIPTION_FROZEN, scanMoment);
-                } else if (!isSubscriptionStatusActive(subStatus)) {
+                } else if (!az.fitnest.catalog.util.SubscriptionStatusRule.canEnterGym(subStatus)) {
                     allowed = false;
                     reason = "NO_ACTIVE_SUBSCRIPTION";
                     rejectAttempt(userId, gym, packageName, qrScanId,
@@ -422,6 +287,8 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                             VisitAttemptEventPublisher.SUBSCRIPTION_EXPIRED, scanMoment);
                 } else {
                     long userPackageId = subResp.getPackageId();
+                    subscriptionId = subResp.getSubscriptionId();
+                    totalLimit = subResp.getTotalLimit();
                     packageId = userPackageId;
                     var packageContext = homeGymRuleService.packageContext(userPackageId);
                     packageName = packageContext.name();
@@ -474,17 +341,44 @@ public class GymEntranceServiceImpl implements GymEntranceService {
             if (alreadyScanned) {
                 allowed = false;
                 reason = "ALREADY_SCANNED_TODAY";
+                // The app shows a success screen for this, so repeat what the first entry showed.
+                firstEntry = gymEntranceHistoryRepository
+                        .findFirstByUserIdAndGymIdAndStatusInAndScanDateBetweenOrderByScanDateDesc(
+                                userId, gymId, java.util.List.of("ELIGIBLE", "Uğurlu"), twoHoursAgo, nowBaku)
+                        .orElse(null);
+                try {
+                    var context = orderServiceGrpcClient.getHomeGymContext(userId, subscriptionId);
+                    if (context.getFound()) {
+                        homeGymId = context.getHomeGymId() > 0 ? context.getHomeGymId() : null;
+                        entryType = gymId.equals(homeGymId) ? "HOME_UNLIMITED" : "STANDARD";
+                        homeVisitsThisPeriod = context.getHomeVisitsThisPeriod();
+                        standardVisitsUsed = context.getStandardVisitsThisPeriod();
+                        // shortcut: mirrors order's HomeGymLimits.oneMonthOf (12); send it over gRPC if it becomes configurable.
+                        standardVisitsLimit = totalLimit < 24 ? totalLimit : 12;
+                    }
+                } catch (Exception e) {
+                    log.warn("Counters unavailable for repeated scan, userId={}: {}", userId, e.getMessage());
+                }
             }
         }
 
         if (allowed && !isTestUser) {
-            Address address = gym.getAddress();
-            if (address != null && address.getLatitude() != null && address.getLongitude() != null && lat != null
-                    && lng != null) {
-                double distance = calculateDistanceRaw(lat, lng, address.getLatitude(), address.getLongitude());
-                if (distance > 0.2) {
-                    allowed = false;
-                    reason = "TOO_FAR_FROM_GYM";
+            if (!GeoDistance.isValidCoordinate(lat, lng)) {
+                allowed = false;
+                reason = "LOCATION_REQUIRED";
+                rejectAttempt(userId, gym, packageName, qrScanId,
+                        VisitAttemptEventPublisher.LOCATION_REQUIRED, scanMoment);
+            } else {
+                Address address = gym.getAddress();
+                boolean gymHasCoords = address != null
+                        && GeoDistance.isValidCoordinate(address.getLatitude(), address.getLongitude());
+                if (gymHasCoords) {
+                    if (scanDistanceMeters == null || scanDistanceMeters > GeoDistance.MAX_ENTRANCE_DISTANCE_METERS) {
+                        allowed = false;
+                        reason = "TOO_FAR_FROM_GYM";
+                        rejectAttempt(userId, gym, packageName, qrScanId,
+                                VisitAttemptEventPublisher.TOO_FAR_FROM_GYM, scanMoment);
+                    }
                 }
             }
         }
@@ -516,7 +410,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                                 gym.getName(),
                                 resolution != null ? resolution.availableHours() : null,
                                 qrScanId,
-                                categoryId);
+                                categoryId,
+                                // Only subcategories carry their own price.
+                                categorySinglePrice != null);
 
                 decision = orderResponse.getDecision() != null && !orderResponse.getDecision().isBlank()
                         ? orderResponse.getDecision() : null;
@@ -541,6 +437,11 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 }
                 if (orderResponse.getGymName() != null && !orderResponse.getGymName().isBlank()) {
                     targetGymName = orderResponse.getGymName();
+                }
+
+                // The app offers this gym as the home gym, so it needs the scanned gym's id.
+                if ("ENTERED_OFFER_HOME_GYM".equals(decision)) {
+                    targetGymId = gymId;
                 }
 
                 boolean entered = decision != null && decision.startsWith("ENTERED_");
@@ -585,20 +486,27 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .amount(amount)
                 .packageId(packageId)
                 .categoryId(categoryId)
+                .userLatitude(GeoDistance.isValidCoordinate(lat, lng) ? lat : null)
+                .userLongitude(GeoDistance.isValidCoordinate(lat, lng) ? lng : null)
+                .distanceMeters(scanDistanceMeters != null && Double.isFinite(scanDistanceMeters) ? scanDistanceMeters : null)
                 .build();
-        gymEntranceHistoryRepository.save(history);
+        // Only a question to the user so far: declining it must leave no trace (SCRUM-237).
+        if (!"HOME_GYM_CONFIRMATION_REQUIRED".equals(decision)) {
+            gymEntranceHistoryRepository.save(history);
+        }
 
         String userLanguage = getUserLanguage(userId);
         String localizedName = getLocalizedGymName(gym, userLanguage);
         Address addr = gym.getAddress();
         String gymAddress = addr != null ? addr.getAddressText() : null;
 
+        LocalDateTime enteredAt = firstEntry != null ? firstEntry.getScanDate() : allowed ? scanMoment : null;
         GymEntranceScanResponse scanResponse = GymEntranceScanResponse.builder()
                 .gymName(localizedName)
-                .gymAddress(allowed ? gymAddress : null)
-                .enterDate(allowed ? java.time.LocalDate.now(ZoneId.of("Asia/Baku")).toString() : null)
-                .enterHour(allowed
-                        ? java.time.LocalTime.now(ZoneId.of("Asia/Baku")).withSecond(0).withNano(0).toString()
+                .gymAddress(enteredAt != null ? gymAddress : null)
+                .enterDate(enteredAt != null ? enteredAt.toLocalDate().toString() : null)
+                .enterHour(enteredAt != null
+                        ? enteredAt.toLocalTime().withSecond(0).withNano(0).toString()
                         : null)
                 .isAllowed(allowed)
                 .status(status)
@@ -623,7 +531,8 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .availableHours(availableHours)
                 .packageName(packageName)
                 .build();
-        return new CategoryScanOutcome(scanResponse, amount, categoryId);
+        // A repeated scan shows the first entry, so also its zone and not the one picked now.
+        return new CategoryScanOutcome(scanResponse, amount, firstEntry != null ? firstEntry.getCategoryId() : categoryId);
     }
 
     private String emptyToNull(String value) {
@@ -648,20 +557,19 @@ public class GymEntranceServiceImpl implements GymEntranceService {
             throw new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found");
         }
         List<GymEntranceHistory> historyList = gymEntranceHistoryRepository.findByGymIdOrderByScanDateDesc(gymId);
+        Map<Long, az.fitnest.catalog.client.CachedUser> users = usersOf(historyList);
         return historyList.stream().map(h -> {
             String firstName = "";
             String lastName = "";
             String phone = "";
             String profilePhotoUrl = "";
-            try {
-                az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(h.getUserId());
-                if (user != null) {
-                    firstName = user.getFirstName();
-                    lastName = user.getLastName();
-                    phone = user.getMobile();
-                    profilePhotoUrl = user.getProfileImageUrl();
-                }
-            } catch (Exception e) {
+            az.fitnest.catalog.client.CachedUser user = users.get(h.getUserId());
+            if (user != null) {
+                firstName = user.getFirstName();
+                lastName = user.getLastName();
+                phone = user.getMobile();
+                profilePhotoUrl = user.getProfileImageUrl();
+            } else {
                 firstName = "User";
                 lastName = String.valueOf(h.getUserId());
             }
@@ -687,6 +595,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     .reason(h.getReason())
                     .amount(h.getAmount() != null ? h.getAmount() : 0.0)
                     .profilePhotoUrl(profilePhotoUrl)
+                    .userLatitude(h.getUserLatitude())
+                    .userLongitude(h.getUserLongitude())
+                    .distanceMeters(h.getDistanceMeters())
                     .build();
         }).collect(Collectors.toList());
     }
@@ -708,18 +619,20 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         try {
             subResp = orderServiceGrpcClient.getActiveSubscription(userId);
             String status = subResp.getSubscriptionStatus();
-            if (isSubscriptionStatusFrozen(status)) {
+            if (az.fitnest.catalog.util.SubscriptionStatusRule.isFrozen(status)) {
                 return GymEntranceEligibilityResponse.builder()
                         .allowed(false)
                         .status("INELIGIBLE")
                         .reason(localizeEligibilityReason("SUBSCRIPTION_FROZEN"))
+                        .reasonCode("SUBSCRIPTION_FROZEN")
                         .build();
             }
-            if (!isSubscriptionStatusActive(status)) {
+            if (!az.fitnest.catalog.util.SubscriptionStatusRule.canEnterGym(status)) {
                 return GymEntranceEligibilityResponse.builder()
                         .allowed(false)
                         .status("INELIGIBLE")
                         .reason(localizeEligibilityReason("NO_ACTIVE_SUBSCRIPTION"))
+                        .reasonCode("NO_ACTIVE_SUBSCRIPTION")
                         .build();
             }
             int visitLimitRemaining = subResp.getRemainingLimit();
@@ -729,6 +642,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                         .allowed(false)
                         .status("INELIGIBLE")
                         .reason(localizeEligibilityReason("VISIT_LIMIT_EXCEEDED"))
+                        .reasonCode("VISIT_LIMIT_EXCEEDED")
                         .build();
             }
             return GymEntranceEligibilityResponse.builder()
@@ -740,6 +654,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     .allowed(false)
                     .status("INELIGIBLE")
                     .reason(localizeEligibilityReason("NO_ACTIVE_SUBSCRIPTION"))
+                    .reasonCode("NO_ACTIVE_SUBSCRIPTION")
                     .build();
         }
     }
@@ -764,87 +679,79 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     @Override
     @Transactional(readOnly = true)
     public List<AdminQrScanHistoryResponse> getUserQrScanHistoryAdmin(Long userId, String query, String sort) {
+        return queryQrHistory(userId, query, sort, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PaginatedResponse<AdminQrScanHistoryResponse> getUserQrScanHistoryAdminPage(Long userId, String query, String sort, int page, int size) {
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        List<AdminQrScanHistoryResponse> items = queryQrHistory(userId, query, sort, (safePage - 1) * safeSize, safeSize);
+        long total;
+        if (safePage == 1 && items.size() < safeSize) {
+            total = items.size(); // short first page: no count query needed
+        } else {
+            total = ((Number) qrHistoryQuery(QR_FROM, userId, query).getSingleResult()).longValue();
+        }
+        return PaginatedResponse.<AdminQrScanHistoryResponse>builder()
+                .items(items).total(total).page(safePage).pageSize(safeSize).build();
+    }
+
+    private static final String QR_FROM = " FROM gym_entrance_history h LEFT JOIN gyms g ON g.id = h.gym_id WHERE h.user_id = :uid"
+            + " AND (:pat = '%' OR translate(lower(g.name), '" + SearchText.SQL_FROM + "', '" + SearchText.SQL_TO + "') LIKE :pat ESCAPE '\\')";
+
+    private jakarta.persistence.Query qrHistoryQuery(String from, Long userId, String query) {
+        String pat = SearchText.likePattern(query);
+        return entityManager.createNativeQuery(("SELECT count(*)" + from))
+                .setParameter("uid", userId).setParameter("pat", pat == null ? "%" : pat);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<AdminQrScanHistoryResponse> queryQrHistory(Long userId, String query, String sort, Integer offset, Integer limit) {
+        String order = switch (sort == null ? "" : sort) {
+            case "gymName_asc" -> "lower(g.name) ASC, h.id DESC";
+            case "gymName_desc" -> "lower(g.name) DESC, h.id DESC";
+            case "date_asc" -> "h.scan_date ASC NULLS LAST, h.id ASC";
+            case "status_asc" -> "lower(h.status) ASC, h.scan_date DESC, h.id DESC";
+            case "status_desc" -> "lower(h.status) DESC, h.scan_date DESC, h.id DESC";
+            case "platform_asc" -> "lower(h.platform) ASC, h.scan_date DESC, h.id DESC";
+            case "platform_desc" -> "lower(h.platform) DESC, h.scan_date DESC, h.id DESC";
+            default -> "h.scan_date DESC, h.id DESC"; // date_desc and unspecified
+        };
+        String pat = SearchText.likePattern(query);
+        var q = entityManager.createNativeQuery("SELECT h.scan_date, g.name, h.status, h.reason, h.platform,"
+                        + " h.user_latitude, h.user_longitude, h.distance_meters" + QR_FROM + " ORDER BY " + order)
+                .setParameter("uid", userId).setParameter("pat", pat == null ? "%" : pat);
+        if (offset != null) q.setFirstResult(offset);
+        if (limit != null) q.setMaxResults(limit);
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
-
-        List<GymEntranceHistory> historyList = gymEntranceHistoryRepository.findAllByUserIdOrderByScanDateDesc(userId);
-        if (historyList.isEmpty()) {
-            return java.util.Collections.emptyList();
+        List<AdminQrScanHistoryResponse> out = new java.util.ArrayList<>();
+        for (Object[] r : (List<Object[]>) q.getResultList()) {
+            LocalDateTime scan = SqlValues.dateTime(r[0]);
+            String status = (String) r[2];
+            if ("ELIGIBLE".equalsIgnoreCase(status)) status = "Uğurlu";
+            else if ("UNSUCCESSFUL".equalsIgnoreCase(status)) status = "Uğursuz";
+            out.add(AdminQrScanHistoryResponse.builder()
+                    .dateTime(scan != null ? scan.format(formatter) : "N/A")
+                    .gymName(r[1] != null ? (String) r[1] : "Unknown Gym")
+                    .status(status)
+                    .failedReason((String) r[3])
+                    .platform(r[4] != null ? (String) r[4] : "N/A")
+                    .userLatitude((Double) r[5])
+                    .userLongitude((Double) r[6])
+                    .distanceMeters((Double) r[7])
+                    .rawDate(scan)
+                    .build());
         }
-
-        List<Long> gymIds = historyList.stream().map(GymEntranceHistory::getGymId).distinct().toList();
-        Map<Long, String> gymNames = gymRepository.findAllById(gymIds).stream()
-                .collect(Collectors.toMap(Gym::getId, Gym::getName));
-
-        java.util.stream.Stream<AdminQrScanHistoryResponse> stream = historyList.stream()
-                .map(h -> {
-                    String status = h.getStatus();
-                    if ("ELIGIBLE".equalsIgnoreCase(status))
-                        status = "Uğurlu";
-                    else if ("UNSUCCESSFUL".equalsIgnoreCase(status))
-                        status = "Uğursuz";
-
-                    return AdminQrScanHistoryResponse.builder()
-                            .dateTime(h.getScanDate() != null ? h.getScanDate().format(formatter) : "N/A")
-                            .gymName(gymNames.getOrDefault(h.getGymId(), "Unknown Gym"))
-                            .status(status)
-                            .failedReason(h.getReason())
-                            .platform(h.getPlatform() != null ? h.getPlatform() : "N/A")
-                            .rawDate(h.getScanDate())
-                            .build();
-                });
-
-        if (query != null && !query.isBlank()) {
-            String lowerQuery = query.toLowerCase();
-            stream = stream.filter(res -> res.gymName().toLowerCase().contains(lowerQuery));
-        }
-
-        List<AdminQrScanHistoryResponse> result = stream.collect(Collectors.toList());
-
-        if (sort != null) {
-            switch (sort) {
-                case "gymName_asc":
-                    result.sort(
-                            Comparator.comparing(AdminQrScanHistoryResponse::gymName, String.CASE_INSENSITIVE_ORDER));
-                    break;
-                case "gymName_desc":
-                    result.sort(Comparator.comparing(AdminQrScanHistoryResponse::gymName, String.CASE_INSENSITIVE_ORDER)
-                            .reversed());
-                    break;
-                case "date_asc":
-                    result.sort(Comparator.comparing(AdminQrScanHistoryResponse::rawDate,
-                            Comparator.nullsLast(Comparator.naturalOrder())));
-                    break;
-                case "date_desc":
-                    result.sort(Comparator.comparing(AdminQrScanHistoryResponse::rawDate,
-                            Comparator.nullsLast(Comparator.naturalOrder())).reversed());
-                    break;
-                case "status_asc":
-                    result.sort(
-                            Comparator.comparing(AdminQrScanHistoryResponse::status, String.CASE_INSENSITIVE_ORDER));
-                    break;
-                case "status_desc":
-                    result.sort(Comparator.comparing(AdminQrScanHistoryResponse::status, String.CASE_INSENSITIVE_ORDER)
-                            .reversed());
-                    break;
-                case "platform_asc":
-                    result.sort(
-                            Comparator.comparing(AdminQrScanHistoryResponse::platform, String.CASE_INSENSITIVE_ORDER));
-                    break;
-                case "platform_desc":
-                    result.sort(Comparator
-                            .comparing(AdminQrScanHistoryResponse::platform, String.CASE_INSENSITIVE_ORDER).reversed());
-                    break;
-            }
-        }
-
-        return result;
+        return out;
     }
 
     @Override
     @Transactional(readOnly = true)
     public GymAnalyticsResponse getGymAnalytics(Long gymId, LocalDateTime startDate, LocalDateTime endDate,
                                                  String statusFilter, String sort, int page, int pageSize) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         if (!gymRepository.existsById(gymId)) {
             throw new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found");
         }
@@ -917,20 +824,19 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .map(GymEntranceHistory::getCategoryId).filter(java.util.Objects::nonNull).distinct().toList())
                 .stream().collect(Collectors.toMap(c -> c.getCategoryId(), c -> c.getName(), (a, b) -> a));
 
+        Map<Long, az.fitnest.catalog.client.CachedUser> users = usersOf(pageItems);
         List<GymEntranceHistoryAdminResponse> paginatedDtos = pageItems.stream().map(h -> {
             String firstName = "";
             String lastName = "";
             String phone = "";
             String profilePhotoUrl = "";
-            try {
-                az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(h.getUserId());
-                if (user != null) {
-                    firstName = user.getFirstName();
-                    lastName = user.getLastName();
-                    phone = user.getMobile();
-                    profilePhotoUrl = user.getProfileImageUrl();
-                }
-            } catch (Exception e) {
+            az.fitnest.catalog.client.CachedUser user = users.get(h.getUserId());
+            if (user != null) {
+                firstName = user.getFirstName();
+                lastName = user.getLastName();
+                phone = user.getMobile();
+                profilePhotoUrl = user.getProfileImageUrl();
+            } else {
                 firstName = "User";
                 lastName = String.valueOf(h.getUserId());
             }
@@ -951,6 +857,9 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     .reason(h.getReason())
                     .amount(h.getAmount() != null ? h.getAmount() : 0.0)
                     .profilePhotoUrl(profilePhotoUrl)
+                    .userLatitude(h.getUserLatitude())
+                    .userLongitude(h.getUserLongitude())
+                    .distanceMeters(h.getDistanceMeters())
                     .categoryName(categoryNames.get(h.getCategoryId()))
                     .build();
         }).collect(Collectors.toList());
@@ -990,7 +899,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     @Override
     @Transactional
     public void updateGymAnalyticsOverrides(Long gymId, az.fitnest.catalog.dto.request.UpdateGymAnalyticsRequest request) {
-        verifyGymOwnership(gymId);
+        adminGymAccess.requireStaff(gymId);
         Gym gym = gymRepository.findById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
 

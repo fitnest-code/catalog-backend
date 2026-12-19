@@ -26,7 +26,6 @@ import az.fitnest.catalog.service.GymReadService;
 import az.fitnest.catalog.service.GymReviewService;
 import az.fitnest.catalog.service.GymTrainerService;
 import az.fitnest.catalog.service.GymWriteService;
-import az.fitnest.catalog.service.AddressMigrationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -59,11 +58,11 @@ import java.util.List;
 public class GymAdminController {
 
     private final GymWriteService gymWriteService;
+    private final az.fitnest.catalog.service.ReservationCommandService reservationCommandService;
     private final GymReviewService gymReviewService;
     private final GymTrainerService gymTrainerService;
     private final GymReadService gymReadService;
     private final az.fitnest.catalog.service.GymEntranceService gymEntranceService;
-    private final AddressMigrationService addressMigrationService;
 
     @Operation(summary = "Yeni idman zalı yaradın", description = "Sistemə yeni idman zalı əlavə edir. ADMIN rolu tələb olunur.")
     @PreAuthorize("hasRole('ADMIN')")
@@ -107,7 +106,7 @@ public class GymAdminController {
     @PreAuthorize("hasAnyRole('ADMIN', 'GYM_SUPER_ADMIN', 'GYM_ADMIN')")
     @GetMapping("/v1/admin/gyms/{id}/qr")
     public ResponseEntity<GymQrResponse> getGymQrUrl(@PathVariable Long id) {
-        return ResponseEntity.ok(new GymQrResponse(this.gymReadService.getGymQrUrl(id)));
+        return ResponseEntity.ok(new GymQrResponse(this.gymEntranceService.getGymQrUrl(id)));
     }
 
     @Operation(summary = "Zal abunəliklərini alın", description = "İdman zalı üçün aktiv abunəlik və xidmət məlumatlarını gətirir. ADMIN rolu tələb olunur.")
@@ -373,7 +372,7 @@ public class GymAdminController {
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/v1/admin/gyms/{id}/history")
     public ResponseEntity<List<GymEntranceHistoryAdminResponse>> getGymEntranceHistory(@PathVariable("id") Long gymId) {
-        return ResponseEntity.ok(gymReadService.getGymEntranceHistory(gymId));
+        return ResponseEntity.ok(gymEntranceService.getGymEntranceHistory(gymId));
     }
 
     @Operation(summary = "Seçilmiş müştəri girişlərini silin", description = "İdman zalı üzrə seçilmiş giriş tarixçəsi qeydlərini silir. Yalnız ADMIN rolu icazəlidir.")
@@ -397,7 +396,7 @@ public class GymAdminController {
             @RequestParam(required = false) String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int pageSize) {
-        return ResponseEntity.ok(gymReadService.getGymAnalytics(gymId, startDate, endDate, status, sort, page, pageSize));
+        return ResponseEntity.ok(gymEntranceService.getGymAnalytics(gymId, startDate, endDate, status, sort, page, pageSize));
     }
 
     @Operation(summary = "İdman zalı analitika xülasəsini əl ilə yeniləyin", description = "İdman zalının ümumi gəlir, uğurlu və uğursuz giriş göstəricilərini əl ilə təyin edir (override). ADMIN rolu tələb olunur.")
@@ -407,7 +406,7 @@ public class GymAdminController {
             @PathVariable("id") Long gymId,
             @org.springframework.web.bind.annotation.RequestBody @jakarta.validation.Valid az.fitnest.catalog.dto.request.UpdateGymAnalyticsRequest request) {
         gymEntranceService.updateGymAnalyticsOverrides(gymId, request);
-        return ResponseEntity.ok(gymReadService.getGymAnalytics(gymId, null, null, null, "date_desc", 1, 10));
+        return ResponseEntity.ok(gymEntranceService.getGymAnalytics(gymId, null, null, null, "date_desc", 1, 10));
     }
 
     @Operation(summary = "İdman zallarını siyahısını alın", description = "İdman zallarının adını, ünvanını, sahibini və statusunu qaytarır. Axtarış və sıralama dəstəklənir.")
@@ -431,7 +430,7 @@ public class GymAdminController {
     @Operation(summary = "İstifadəçinin QR skan tarixçəsini alın", description = "Müəyyən bir istifadəçinin bütün QR skan cəhdlərinin (uğurlu/uğursuz) siyahısını, zal adlarını və platforma məlumatlarını gətirir. ADMIN rolu tələb olunur.")
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/v1/admin/gyms/users/{userId}/qr-history")
-    public ResponseEntity<List<az.fitnest.catalog.dto.response.AdminQrScanHistoryResponse>> getUserQrScanHistory(
+    public ResponseEntity<?> getUserQrScanHistory(
             @PathVariable Long userId,
             @io.swagger.v3.oas.annotations.Parameter(description = "Zal adı üzrə axtarış") @RequestParam(required = false) String query,
             @io.swagger.v3.oas.annotations.Parameter(description = "Sıralama qaydası. Dəyərlər: "
@@ -445,8 +444,13 @@ public class GymAdminController {
                     + "platform_desc - Platforma : Z-A", schema = @io.swagger.v3.oas.annotations.media.Schema(allowableValues = {
                     "gymName_asc", "gymName_desc", "date_asc", "date_desc",
                     "status_asc", "status_desc", "platform_asc", "platform_desc"
-            })) @RequestParam(required = false) String sort) {
-        return ResponseEntity.ok(gymReadService.getUserQrScanHistoryAdmin(userId, query, sort));
+            })) @RequestParam(required = false) String sort,
+            @io.swagger.v3.oas.annotations.Parameter(description = "Səhifə nömrəsi (1-dən). Verilməsə köhnə siyahı qaytarılır") @RequestParam(required = false) Integer page,
+            @io.swagger.v3.oas.annotations.Parameter(description = "Səhifə ölçüsü (max 100)") @RequestParam(defaultValue = "10") int size) {
+        if (page != null) {
+            return ResponseEntity.ok(gymEntranceService.getUserQrScanHistoryAdminPage(userId, query, sort, page, size));
+        }
+        return ResponseEntity.ok(gymEntranceService.getUserQrScanHistoryAdmin(userId, query, sort));
     }
 
     @Operation(summary = "Tam idman zalı yaradın (Birdəfəlik)", description = "Bütün 7 addımı birləşdirərək idman zalını bir dəfəyə yaradır. Daha sürətli və atomik əməliyyat.")
@@ -656,7 +660,20 @@ public class GymAdminController {
     @Operation(summary = "Dəstəklənən xidmətləri siyahılayın", description = "Sistemdəki dəstəklənən xidmətləri qaytarır. gymId göndərilərsə həmin idman zalına aid xidmətləri qaytarır.")
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/v1/admin/gyms/services")
-    public ResponseEntity<java.util.List<az.fitnest.catalog.dto.response.SupportedServiceResponse>> getSupportedServices(@RequestParam(required = false) Long gymId) {
+    public ResponseEntity<?> getSupportedServices(
+            @RequestParam(required = false) Long gymId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(defaultValue = "12") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) List<String> names) {
+        if (names != null && !names.isEmpty()) {
+            // names may be repeated or comma separated; max 200 distinct names
+            List<String> flat = names.stream().flatMap(n -> java.util.Arrays.stream(n.split(","))).toList();
+            return ResponseEntity.ok(gymReadService.getSupportedServicesByNames(flat));
+        }
+        if (page != null) {
+            return ResponseEntity.ok(gymReadService.getSupportedServicesPage(page, size, search));
+        }
         return ResponseEntity.ok(gymReadService.getAllSupportedServices(gymId));
     }
 
@@ -746,7 +763,7 @@ public class GymAdminController {
             @PathVariable Long reservationId,
             @RequestParam az.fitnest.catalog.model.enums.ReservationStatus status,
             @RequestParam(required = false) String reason) {
-        gymWriteService.updateReservationStatusAdmin(reservationId, status, reason);
+        reservationCommandService.updateReservationStatus(reservationId, status, reason);
         return ResponseEntity.ok().build();
     }
 
@@ -911,17 +928,10 @@ public class GymAdminController {
             @PathVariable("id") Long gymId,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int pageSize,
-            @RequestParam(value = "sort_dir", defaultValue = "DESC") az.fitnest.catalog.dto.SortDirection sortDir) {
+            @RequestParam(value = "sort_dir", defaultValue = "DESC") az.fitnest.catalog.dto.SortDirection sortDir,
+            @RequestParam(required = false) String search) {
         int safePageSize = Math.min(pageSize, 100);
-        return ResponseEntity.ok(gymTrainerService.getTrainersV2(gymId, page, safePageSize, sortDir.name().toLowerCase()));
-    }
-
-    @Operation(summary = "Legacy ünvanları şəhər/rayon/küçəyə böl", description = "Mövcud gym və store ünvan mətnlərini strukturlaşdırır. dryRun=true yalnız sayır.")
-    @PreAuthorize("hasRole('ADMIN')")
-    @PostMapping("/v1/admin/addresses/migrate-split")
-    public ResponseEntity<AddressMigrationService.MigrationResult> migrateAddresses(
-            @RequestParam(defaultValue = "true") boolean dryRun) {
-        return ResponseEntity.ok(addressMigrationService.migrateLegacyAddresses(dryRun));
+        return ResponseEntity.ok(gymTrainerService.getTrainersV2(gymId, page, safePageSize, sortDir.name().toLowerCase(), search));
     }
 
     // --- V3 Endpoints: AZ/EN/RU free text ---

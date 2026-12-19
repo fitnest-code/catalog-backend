@@ -36,7 +36,7 @@ public class GymReviewServiceImpl implements az.fitnest.catalog.service.GymRevie
     private final ReviewRepository reviewRepository;
     private final UserServiceGrpcClient userServiceGrpcClient;
     private final az.fitnest.catalog.service.TranslationService translationService;
-    private final az.fitnest.catalog.client.NotificationsServiceGrpcClient notificationsServiceClient;
+    private final az.fitnest.catalog.service.CatalogNotifications catalogNotifications;
 
     @Transactional(readOnly = true)
     public PaginatedResponse<GymReviewResponse> getReviews(Long gymId, int page, int pageSize, String sort) {
@@ -113,7 +113,7 @@ public class GymReviewServiceImpl implements az.fitnest.catalog.service.GymRevie
             reviewRepository.flush();
             recalculateGymRating(review.getGymId());
 
-            sendReviewStatusNotification(review, true);
+            catalogNotifications.reviewDecided(review, true);
         }
         return review.getGymId();
     }
@@ -128,7 +128,7 @@ public class GymReviewServiceImpl implements az.fitnest.catalog.service.GymRevie
             reviewRepository.flush();
             recalculateGymRating(review.getGymId());
 
-            sendReviewStatusNotification(review, false);
+            catalogNotifications.reviewDecided(review, false);
         }
     }
 
@@ -152,88 +152,6 @@ public class GymReviewServiceImpl implements az.fitnest.catalog.service.GymRevie
             gym.setReviewsCount(totalCount.intValue());
             gymRepository.save(gym);
         }
-    }
-
-    private void sendReviewStatusNotification(Review review, boolean approved) {
-        if (review == null || review.getUserId() == null) {
-            return;
-        }
-
-        final Long userId = review.getUserId();
-        final String gymName = (review.getGym() != null) ? review.getGym().getName() : "";
-
-        // Resolve language
-        String userLang = "AZ";
-        try {
-            az.fitnest.catalog.client.CachedUser user = userServiceGrpcClient.getUserById(userId);
-            if (user != null && user.getLanguage() != null && !user.getLanguage().isEmpty()) {
-                userLang = user.getLanguage().toUpperCase();
-            }
-        } catch (Exception e) {
-            // Ignored
-        }
-
-        // Determine title and body based on approval status and language
-        final String title;
-        final String body;
-
-        if (approved) {
-            switch (userLang) {
-                case "EN":
-                    title = "Review Approved";
-                    body = String.format("Your review for %s has been approved.", gymName);
-                    break;
-                case "RU":
-                    title = "Отзыв одобрен";
-                    body = String.format("Ваш отзыв о спортзале %s был одобрен.", gymName);
-                    break;
-                case "AZ":
-                default:
-                    title = "Rəyiniz təsdiqləndi";
-                    body = String.format("Sizin %s idman zalına yazdığınız rəy təsdiqləndi.", gymName);
-                    break;
-            }
-        } else {
-            switch (userLang) {
-                case "EN":
-                    title = "Review Rejected";
-                    body = String.format("Your review for %s has been rejected.", gymName);
-                    break;
-                case "RU":
-                    title = "Отзыв отклонен";
-                    body = String.format("Ваш отзыв о спортзале %s был отклонен.", gymName);
-                    break;
-                case "AZ":
-                default:
-                    title = "Rəyiniz rədd edildi";
-                    body = String.format("Sizin %s idman zalına yazdığınız rəy rədd edildi.", gymName);
-                    break;
-            }
-        }
-
-        // Send push notification after transaction commits
-        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
-            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
-                new org.springframework.transaction.support.TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        triggerPushNotificationAsync(userId, title, body);
-                    }
-                }
-            );
-        } else {
-            triggerPushNotificationAsync(userId, title, body);
-        }
-    }
-
-    private void triggerPushNotificationAsync(Long userId, String title, String body) {
-        java.util.concurrent.CompletableFuture.runAsync(() -> {
-            try {
-                notificationsServiceClient.sendPushNotification(userId, title, body);
-            } catch (Exception e) {
-                // Ignored
-            }
-        });
     }
 
     @Transactional(readOnly = true)

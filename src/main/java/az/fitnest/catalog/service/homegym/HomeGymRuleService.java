@@ -1,6 +1,5 @@
 package az.fitnest.catalog.service.homegym;
 
-import az.fitnest.catalog.client.OrderServiceGrpcClient;
 import az.fitnest.catalog.dto.v4.GymMembershipPolicyV4;
 import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.model.entity.GymMembershipPolicyV4Entity;
@@ -33,7 +32,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -50,13 +48,10 @@ public class HomeGymRuleService {
     private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
     private static final Set<String> ALL_DAYS = Set.of(
             "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY");
-    private static final long PACKAGE_CONTEXT_TTL_MILLIS = 10 * 60 * 1000L;
-    private static final ConcurrentHashMap<Long, CachedPackageContext> PACKAGE_CONTEXT_CACHE =
-            new ConcurrentHashMap<>();
 
     private final GymPackagePriceRepository packagePriceRepository;
     private final GymTimeSlotRuleRepository timeSlotRuleRepository;
-    private final OrderServiceGrpcClient orderServiceGrpcClient;
+    private final az.fitnest.catalog.service.PackageDirectory packageDirectory;
     private final GymMembershipPolicyV4Repository membershipPolicyRepository;
     private final ObjectMapper objectMapper = new ObjectMapper().findAndRegisterModules();
 
@@ -83,9 +78,6 @@ public class HomeGymRuleService {
         }
     }
 
-    private record CachedPackageContext(PackageContext context, long expiresAt) {
-    }
-
     public record CheckInResolution(boolean allowed, String reason, Long ruleId, String pricePackageName,
                                     Double singlePrice, Double unlimitedPrice, String availableHours) {
         public static CheckInResolution rejected(String reason, String availableHours) {
@@ -97,25 +89,18 @@ public class HomeGymRuleService {
         if (packageId == null) {
             return new PackageContext(null, null, 0, List.of());
         }
-        CachedPackageContext cached = PACKAGE_CONTEXT_CACHE.get(packageId);
-        if (cached != null && cached.expiresAt() > System.currentTimeMillis()) {
-            return cached.context();
-        }
         PackageContext resolved = loadPackageContext(packageId);
         if (resolved == null) {
-            // Never cache a transient gRPC failure: it would degrade rank/eligibility
-            // resolution for this package until the next deployment.
+            // Order-backend did not answer and nothing was known: degrade for this call only, never remember it.
             return new PackageContext(packageId, null, 0, List.of(packageId));
         }
-        PACKAGE_CONTEXT_CACHE.put(packageId,
-                new CachedPackageContext(resolved, System.currentTimeMillis() + PACKAGE_CONTEXT_TTL_MILLIS));
         return resolved;
     }
 
     private PackageContext loadPackageContext(Long packageId) {
         List<az.fitnest.order.grpc.SubscriptionPackageInfo> plans;
         try {
-            plans = orderServiceGrpcClient.getGymPlans();
+            plans = packageDirectory.gymPlans();
         } catch (Exception e) {
             return null;
         }
@@ -128,18 +113,18 @@ public class HomeGymRuleService {
         }
         if (name == null) {
             try {
-                var infos = orderServiceGrpcClient.getPackageNamesByIds(List.of(packageId));
+                var infos = packageDirectory.infosByIds(List.of(packageId));
                 if (!infos.isEmpty()) {
-                    name = infos.get(0).getName();
+                    name = infos.get(packageId).getName();
                 }
             } catch (Exception ignored) {
                 // fall through with unknown rank
             }
         }
-        int rank = packageRank(name);
+        int rank = az.fitnest.catalog.util.MembershipTier.rankOf(name);
         List<Long> eligible = new ArrayList<>();
         for (var plan : plans) {
-            if (packageRank(plan.getName()) <= rank) {
+            if (az.fitnest.catalog.util.MembershipTier.rankOf(plan.getName()) <= rank) {
                 eligible.add(plan.getPackageId());
             }
         }
@@ -198,8 +183,8 @@ public class HomeGymRuleService {
         }
         List<Long> ids = new ArrayList<>();
         try {
-            for (var plan : orderServiceGrpcClient.getGymPlans()) {
-                if (packageRank(plan.getName()) > 0 && packageRank(plan.getName()) <= rank) {
+            for (var plan : packageDirectory.gymPlans()) {
+                if (az.fitnest.catalog.util.MembershipTier.rankOf(plan.getName()) > 0 && az.fitnest.catalog.util.MembershipTier.rankOf(plan.getName()) <= rank) {
                     ids.add(plan.getPackageId());
                 }
             }
@@ -415,7 +400,7 @@ public class HomeGymRuleService {
      */
     public CheckInResolution resolveForCheckIn(Gym gym, PackageContext context, LocalDateTime now) {
         LocalDate today = now.toLocalDate();
-        List<GymTimeSlotRule> rules = timeSlotRuleRepository.findEffectiveRules(gym.getId(), today);
+        List<GymTimeSlotRule> rules = effectiveRules(gym, today);
         String availableHours = computeAvailableHours(rules, context);
         if (rules.isEmpty()) {
             // Higher-tier subscribers may enter a lower-tier home gym; price from the gym's
@@ -551,9 +536,55 @@ public class HomeGymRuleService {
      * means no restriction (no rules, or a rule allowing the package all day).
      */
     public String availableHours(Gym gym, PackageContext context) {
-        List<GymTimeSlotRule> rules = timeSlotRuleRepository.findEffectiveRules(
-                gym.getId(), LocalDate.now(BAKU));
-        return computeAvailableHours(rules, context);
+        return computeAvailableHours(effectiveRules(gym, LocalDate.now(BAKU)), context);
+    }
+
+    /**
+     * The admin panel saves time limits into the V4 membership policy; when the limit is on there,
+     * it replaces the legacy {@code gym_time_slot_rule} rows (R14/R15).
+     */
+    private List<GymTimeSlotRule> effectiveRules(Gym gym, LocalDate date) {
+        GymMembershipPolicyV4 policy = timeLimitedPolicy(gym.getId());
+        if (policy == null) {
+            return timeSlotRuleRepository.findEffectiveRules(gym.getId(), date);
+        }
+        List<GymTimeSlotRule> rules = new ArrayList<>();
+        for (GymMembershipPolicyV4.TimeRule source : policy.timeRules()) {
+            GymTimeSlotRule rule = new GymTimeSlotRule();
+            rule.setWeekdays(source.days().stream().map(DayOfWeek::name).collect(Collectors.joining(",")));
+            rule.setStartTime(source.start());
+            // The admin UI stores "until end of day" as 00:00.
+            rule.setEndTime(source.end().equals(LocalTime.MIDNIGHT) ? LocalTime.of(23, 59) : source.end());
+            // An allowed tier also admits every higher one.
+            rule.setAllowedPackageIds(policy.packages().stream()
+                    .filter(member -> source.allowedTiers().stream()
+                            .anyMatch(tier -> tier.ordinal() <= member.tier().ordinal()))
+                    .map(GymMembershipPolicyV4.PackageRule::packageId)
+                    .collect(Collectors.toCollection(java.util.LinkedHashSet::new)));
+            rule.setPricePackageId(policy.packages().stream()
+                    .filter(member -> member.tier() == source.priceTier())
+                    .map(GymMembershipPolicyV4.PackageRule::packageId)
+                    .findFirst()
+                    .orElse(null));
+            rules.add(rule);
+        }
+        return rules;
+    }
+
+    private GymMembershipPolicyV4 timeLimitedPolicy(Long gymId) {
+        String payload = membershipPolicyRepository.findById(gymId)
+                .map(GymMembershipPolicyV4Entity::getPayload)
+                .orElse(null);
+        if (payload == null || payload.isBlank()) {
+            return null;
+        }
+        try {
+            GymMembershipPolicyV4 policy = objectMapper.readValue(payload, GymMembershipPolicyV4.class);
+            return policy.timeRulesEnabled() && policy.timeRules() != null && !policy.timeRules().isEmpty()
+                    ? policy : null;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Unreadable membership policy of gym " + gymId, e);
+        }
     }
 
     private String computeAvailableHours(List<GymTimeSlotRule> rules, PackageContext context) {
@@ -640,7 +671,7 @@ public class HomeGymRuleService {
                 return true;
             }
             if (allowedPackageId != null) {
-                int allowedRank = packageRank(packageContext(allowedPackageId).name());
+                int allowedRank = az.fitnest.catalog.util.MembershipTier.rankOf(packageContext(allowedPackageId).name());
                 // Fail closed when either package name is unknown (rank 0).
                 if (allowedRank > 0 && rank > 0 && allowedRank <= rank) {
                     return true;
@@ -711,23 +742,4 @@ public class HomeGymRuleService {
         return rule.getStartTime().format(TIME_FORMAT) + "-" + rule.getEndTime().format(TIME_FORMAT);
     }
 
-    private int packageRank(String packageName) {
-        if (packageName == null) {
-            return 0;
-        }
-        String lower = packageName.toLowerCase(Locale.ROOT);
-        if (lower.contains("platinum")) {
-            return 4;
-        }
-        if (lower.contains("gold")) {
-            return 3;
-        }
-        if (lower.contains("silver")) {
-            return 2;
-        }
-        if (lower.contains("bronze")) {
-            return 1;
-        }
-        return 0;
-    }
 }

@@ -33,6 +33,8 @@ public class VisitAttemptEventPublisher {
     public static final String SUBSCRIPTION_EXPIRED = "SUBSCRIPTION_EXPIRED";
     public static final String GYM_NOT_IN_PACKAGE = "GYM_NOT_IN_PACKAGE";
     public static final String TIER_NOT_ALLOWED_AT_THIS_TIME = "TIER_NOT_ALLOWED_AT_THIS_TIME";
+    public static final String TOO_FAR_FROM_GYM = "TOO_FAR_FROM_GYM";
+    public static final String LOCATION_REQUIRED = "LOCATION_REQUIRED";
 
     private final KafkaTemplate<String, Object> kafkaTemplate;
 

@@ -1,6 +1,6 @@
 package az.fitnest.catalog.controller;
 
-import az.fitnest.catalog.client.OrderServiceGrpcClient;
+import az.fitnest.catalog.service.PackageDirectory;
 import az.fitnest.catalog.client.UserServiceGrpcClient;
 import az.fitnest.catalog.service.PrimaryGymNotificationV4Service;
 import java.time.LocalDateTime;
@@ -17,7 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class PrimaryGymSubscribersV4Controller {
   private final PrimaryGymNotificationV4Service directory;
   private final UserServiceGrpcClient users;
-  private final OrderServiceGrpcClient packages;
+  private final PackageDirectory packages;
 
   public record Subscriber(
       Long userId,
@@ -47,11 +47,12 @@ public class PrimaryGymSubscribersV4Controller {
             affected.stream().map(PrimaryGymNotificationV4Service.Recipient::userId).toList());
     var names =
         packages
-            .getPackageNamesByIds(
+            .infosByIds(
                 affected.stream()
                     .map(PrimaryGymNotificationV4Service.Recipient::packageId)
                     .distinct()
                     .toList())
+            .values()
             .stream()
             .collect(
                 Collectors.toMap(
