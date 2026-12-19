@@ -8,6 +8,8 @@ import java.util.Map;
 
 public interface GymReadService {
     List<SupportedServiceResponse> getAllSupportedServices(Long gymId);
+    PaginatedResponse<SupportedServiceResponse> getSupportedServicesPage(int page, int size, String search);
+    List<SupportedServiceResponse> getSupportedServicesByNames(List<String> names);
     String getUserLanguage(Long userId);
     GymDetailResponse getGymDetail(Long userId, Long gymId);
     GymImageResponse getGymImages(Long gymId);

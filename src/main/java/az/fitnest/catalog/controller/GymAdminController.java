@@ -430,7 +430,7 @@ public class GymAdminController {
     @Operation(summary = "İstifadəçinin QR skan tarixçəsini alın", description = "Müəyyən bir istifadəçinin bütün QR skan cəhdlərinin (uğurlu/uğursuz) siyahısını, zal adlarını və platforma məlumatlarını gətirir. ADMIN rolu tələb olunur.")
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/v1/admin/gyms/users/{userId}/qr-history")
-    public ResponseEntity<List<az.fitnest.catalog.dto.response.AdminQrScanHistoryResponse>> getUserQrScanHistory(
+    public ResponseEntity<?> getUserQrScanHistory(
             @PathVariable Long userId,
             @io.swagger.v3.oas.annotations.Parameter(description = "Zal adı üzrə axtarış") @RequestParam(required = false) String query,
             @io.swagger.v3.oas.annotations.Parameter(description = "Sıralama qaydası. Dəyərlər: "
@@ -444,7 +444,12 @@ public class GymAdminController {
                     + "platform_desc - Platforma : Z-A", schema = @io.swagger.v3.oas.annotations.media.Schema(allowableValues = {
                     "gymName_asc", "gymName_desc", "date_asc", "date_desc",
                     "status_asc", "status_desc", "platform_asc", "platform_desc"
-            })) @RequestParam(required = false) String sort) {
+            })) @RequestParam(required = false) String sort,
+            @io.swagger.v3.oas.annotations.Parameter(description = "Səhifə nömrəsi (1-dən). Verilməsə köhnə siyahı qaytarılır") @RequestParam(required = false) Integer page,
+            @io.swagger.v3.oas.annotations.Parameter(description = "Səhifə ölçüsü (max 100)") @RequestParam(defaultValue = "10") int size) {
+        if (page != null) {
+            return ResponseEntity.ok(gymEntranceService.getUserQrScanHistoryAdminPage(userId, query, sort, page, size));
+        }
         return ResponseEntity.ok(gymEntranceService.getUserQrScanHistoryAdmin(userId, query, sort));
     }
 
@@ -655,7 +660,20 @@ public class GymAdminController {
     @Operation(summary = "Dəstəklənən xidmətləri siyahılayın", description = "Sistemdəki dəstəklənən xidmətləri qaytarır. gymId göndərilərsə həmin idman zalına aid xidmətləri qaytarır.")
     @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/v1/admin/gyms/services")
-    public ResponseEntity<java.util.List<az.fitnest.catalog.dto.response.SupportedServiceResponse>> getSupportedServices(@RequestParam(required = false) Long gymId) {
+    public ResponseEntity<?> getSupportedServices(
+            @RequestParam(required = false) Long gymId,
+            @RequestParam(required = false) Integer page,
+            @RequestParam(defaultValue = "12") int size,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) List<String> names) {
+        if (names != null && !names.isEmpty()) {
+            // names may be repeated or comma separated; max 200 distinct names
+            List<String> flat = names.stream().flatMap(n -> java.util.Arrays.stream(n.split(","))).toList();
+            return ResponseEntity.ok(gymReadService.getSupportedServicesByNames(flat));
+        }
+        if (page != null) {
+            return ResponseEntity.ok(gymReadService.getSupportedServicesPage(page, size, search));
+        }
         return ResponseEntity.ok(gymReadService.getAllSupportedServices(gymId));
     }
 
@@ -910,9 +928,10 @@ public class GymAdminController {
             @PathVariable("id") Long gymId,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int pageSize,
-            @RequestParam(value = "sort_dir", defaultValue = "DESC") az.fitnest.catalog.dto.SortDirection sortDir) {
+            @RequestParam(value = "sort_dir", defaultValue = "DESC") az.fitnest.catalog.dto.SortDirection sortDir,
+            @RequestParam(required = false) String search) {
         int safePageSize = Math.min(pageSize, 100);
-        return ResponseEntity.ok(gymTrainerService.getTrainersV2(gymId, page, safePageSize, sortDir.name().toLowerCase()));
+        return ResponseEntity.ok(gymTrainerService.getTrainersV2(gymId, page, safePageSize, sortDir.name().toLowerCase(), search));
     }
 
     // --- V3 Endpoints: AZ/EN/RU free text ---

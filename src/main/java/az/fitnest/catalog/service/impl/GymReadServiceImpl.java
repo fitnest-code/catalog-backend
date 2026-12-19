@@ -97,16 +97,47 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
 
     public List<az.fitnest.catalog.dto.response.SupportedServiceResponse> getAllSupportedServices(Long gymId) {
         // Services are shared by all gyms; gymId is kept for old callers and returns the same list.
-        List<az.fitnest.catalog.model.entity.SupportedService> services = supportedServiceRepository.findAllByGymIdIsNull();
-        String userLanguage = resolveUserLanguage();
-        return services.stream()
-                .map(s -> {
-                    String localizedName = translationService.getTranslatedValue(
-                            "SUPPORTEDSERVICE", s.getId().toString(), "name", userLanguage);
-                    String name = (localizedName != null && !localizedName.isEmpty()) ? localizedName : s.getName();
-                    return new az.fitnest.catalog.dto.response.SupportedServiceResponse(s.getId(), name, s.getGymId(), s.getIconUrl());
-                })
-                .toList();
+        return toSupportedServiceResponses(supportedServiceRepository.findAllByGymIdIsNull());
+    }
+
+    @Override
+    public PaginatedResponse<az.fitnest.catalog.dto.response.SupportedServiceResponse> getSupportedServicesPage(int page, int size, String search) {
+        int safeSize = Math.max(1, Math.min(size, 100));
+        String pat = az.fitnest.catalog.util.SearchText.likePattern(search);
+        var result = supportedServiceRepository.searchShared(pat == null ? "%" : pat,
+                org.springframework.data.domain.PageRequest.of(Math.max(page, 1) - 1, safeSize));
+        return PaginatedResponse.<az.fitnest.catalog.dto.response.SupportedServiceResponse>builder()
+                .items(toSupportedServiceResponses(result.getContent()))
+                .total(result.getTotalElements())
+                .page(Math.max(page, 1))
+                .pageSize(safeSize)
+                .build();
+    }
+
+    @Override
+    public List<az.fitnest.catalog.dto.response.SupportedServiceResponse> getSupportedServicesByNames(List<String> names) {
+        var folded = names.stream().map(az.fitnest.catalog.util.SearchText::normalize).filter(java.util.Objects::nonNull)
+                .map(az.fitnest.catalog.util.SearchText::fold).distinct().limit(200).toList();
+        if (folded.isEmpty()) return List.of();
+        return toSupportedServiceResponses(supportedServiceRepository.findSharedByFoldedNames(folded));
+    }
+
+    /** One translations query for the whole list (no per-row lookups). */
+    private List<az.fitnest.catalog.dto.response.SupportedServiceResponse> toSupportedServiceResponses(
+            List<az.fitnest.catalog.model.entity.SupportedService> services) {
+        String lang = resolveUserLanguage();
+        Map<String, String> localized = new java.util.HashMap<>();
+        if (!services.isEmpty() && lang != null && !"AZ".equalsIgnoreCase(lang)) {
+            translationRepository.findByEntityTypeAndEntityIdInAndLanguageCode("SUPPORTEDSERVICE",
+                    services.stream().map(x -> x.getId().toString()).toList(), lang.toUpperCase())
+                    .stream().filter(t -> "name".equalsIgnoreCase(t.getFieldName()))
+                    .forEach(t -> localized.put(t.getEntityId(), t.getFieldValue()));
+        }
+        return services.stream().map(x -> {
+            String l = localized.get(x.getId().toString());
+            return new az.fitnest.catalog.dto.response.SupportedServiceResponse(
+                    x.getId(), l != null && !l.isEmpty() ? l : x.getName(), x.getGymId(), x.getIconUrl());
+        }).toList();
     }
 
     public String getUserLanguage(Long userId) {

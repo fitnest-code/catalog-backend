@@ -70,11 +70,30 @@ public class GymTrainerServiceImpl implements az.fitnest.catalog.service.GymTrai
     @Transactional(readOnly = true)
     @Override
     public PaginatedResponse<GymTrainerResponseV2> getTrainersV2(Long gymId, int page, int pageSize, String sortDir) {
+        return getTrainersV2(gymId, page, pageSize, sortDir, null);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public PaginatedResponse<GymTrainerResponseV2> getTrainersV2(Long gymId, int page, int pageSize, String sortDir, String search) {
         if (!gymRepository.existsById(gymId)) {
             throw new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found");
         }
         Sort.Direction direction = "asc".equalsIgnoreCase(sortDir) ? Sort.Direction.ASC : Sort.Direction.DESC;
-        Page<Trainer> trainerPage = trainerRepository.findByGymId(gymId, pageable(page, pageSize, Sort.by(direction, "id")));
+        String pat = az.fitnest.catalog.util.SearchText.likePattern(search);
+        Page<Trainer> trainerPage;
+        if (pat == null) {
+            trainerPage = trainerRepository.findByGymId(gymId, pageable(page, pageSize, Sort.by(direction, "id")));
+        } else {
+            String digits = az.fitnest.catalog.util.SearchText.phoneDigits(search);
+            String norm = az.fitnest.catalog.util.SearchText.normalize(search);
+            String idText = norm.matches("\\d{1,18}") ? norm : "-";
+            Pageable pg = pageable(page, pageSize, Sort.unsorted());
+            String phonePat = digits == null ? "!" : "%" + digits + "%";
+            trainerPage = direction == Sort.Direction.ASC
+                    ? trainerRepository.searchAsc(gymId, pat, phonePat, idText, pg)
+                    : trainerRepository.searchDesc(gymId, pat, phonePat, idText, pg);
+        }
         String userLanguage = resolveUserLanguage();
         List<GymTrainerResponseV2> items = trainerPage.getContent().stream()
                 .map(t -> toGymTrainerDtoV2(t, userLanguage))

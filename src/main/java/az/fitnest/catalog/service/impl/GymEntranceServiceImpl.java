@@ -3,6 +3,7 @@ package az.fitnest.catalog.service.impl;
 import az.fitnest.catalog.client.OrderServiceGrpcClient;
 import az.fitnest.catalog.client.UserServiceGrpcClient;
 import az.fitnest.catalog.dto.PaginatedResponse;
+import az.fitnest.catalog.util.SearchText;
 import az.fitnest.catalog.dto.response.*;
 import az.fitnest.catalog.exception.BadRequestException;
 import az.fitnest.catalog.exception.ForbiddenException;
@@ -36,6 +37,9 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class GymEntranceServiceImpl implements GymEntranceService {
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
 
     private final GymRepository gymRepository;
     private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
@@ -673,83 +677,72 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     @Override
     @Transactional(readOnly = true)
     public List<AdminQrScanHistoryResponse> getUserQrScanHistoryAdmin(Long userId, String query, String sort) {
+        return queryQrHistory(userId, query, sort, null, null);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PaginatedResponse<AdminQrScanHistoryResponse> getUserQrScanHistoryAdminPage(Long userId, String query, String sort, int page, int size) {
+        int safePage = Math.max(page, 1);
+        int safeSize = Math.max(1, Math.min(size, 100));
+        List<AdminQrScanHistoryResponse> items = queryQrHistory(userId, query, sort, (safePage - 1) * safeSize, safeSize);
+        long total;
+        if (safePage == 1 && items.size() < safeSize) {
+            total = items.size(); // short first page: no count query needed
+        } else {
+            total = ((Number) qrHistoryQuery(QR_FROM, userId, query).getSingleResult()).longValue();
+        }
+        return PaginatedResponse.<AdminQrScanHistoryResponse>builder()
+                .items(items).total(total).page(safePage).pageSize(safeSize).build();
+    }
+
+    private static final String QR_FROM = " FROM gym_entrance_history h LEFT JOIN gyms g ON g.id = h.gym_id WHERE h.user_id = :uid"
+            + " AND (:pat = '%' OR translate(lower(g.name), '" + SearchText.SQL_FROM + "', '" + SearchText.SQL_TO + "') LIKE :pat ESCAPE '\\')";
+
+    private jakarta.persistence.Query qrHistoryQuery(String from, Long userId, String query) {
+        String pat = SearchText.likePattern(query);
+        return entityManager.createNativeQuery(("SELECT count(*)" + from))
+                .setParameter("uid", userId).setParameter("pat", pat == null ? "%" : pat);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<AdminQrScanHistoryResponse> queryQrHistory(Long userId, String query, String sort, Integer offset, Integer limit) {
+        String order = switch (sort == null ? "" : sort) {
+            case "gymName_asc" -> "lower(g.name) ASC, h.id DESC";
+            case "gymName_desc" -> "lower(g.name) DESC, h.id DESC";
+            case "date_asc" -> "h.scan_date ASC NULLS LAST, h.id ASC";
+            case "status_asc" -> "lower(h.status) ASC, h.scan_date DESC, h.id DESC";
+            case "status_desc" -> "lower(h.status) DESC, h.scan_date DESC, h.id DESC";
+            case "platform_asc" -> "lower(h.platform) ASC, h.scan_date DESC, h.id DESC";
+            case "platform_desc" -> "lower(h.platform) DESC, h.scan_date DESC, h.id DESC";
+            default -> "h.scan_date DESC, h.id DESC"; // date_desc and unspecified
+        };
+        String pat = SearchText.likePattern(query);
+        var q = entityManager.createNativeQuery("SELECT h.scan_date, g.name, h.status, h.reason, h.platform,"
+                        + " h.user_latitude, h.user_longitude, h.distance_meters" + QR_FROM + " ORDER BY " + order)
+                .setParameter("uid", userId).setParameter("pat", pat == null ? "%" : pat);
+        if (offset != null) q.setFirstResult(offset);
+        if (limit != null) q.setMaxResults(limit);
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
-
-        List<GymEntranceHistory> historyList = gymEntranceHistoryRepository.findAllByUserIdOrderByScanDateDesc(userId);
-        if (historyList.isEmpty()) {
-            return java.util.Collections.emptyList();
+        List<AdminQrScanHistoryResponse> out = new java.util.ArrayList<>();
+        for (Object[] r : (List<Object[]>) q.getResultList()) {
+            LocalDateTime scan = r[0] == null ? null : ((java.sql.Timestamp) r[0]).toLocalDateTime();
+            String status = (String) r[2];
+            if ("ELIGIBLE".equalsIgnoreCase(status)) status = "Uğurlu";
+            else if ("UNSUCCESSFUL".equalsIgnoreCase(status)) status = "Uğursuz";
+            out.add(AdminQrScanHistoryResponse.builder()
+                    .dateTime(scan != null ? scan.format(formatter) : "N/A")
+                    .gymName(r[1] != null ? (String) r[1] : "Unknown Gym")
+                    .status(status)
+                    .failedReason((String) r[3])
+                    .platform(r[4] != null ? (String) r[4] : "N/A")
+                    .userLatitude((Double) r[5])
+                    .userLongitude((Double) r[6])
+                    .distanceMeters((Double) r[7])
+                    .rawDate(scan)
+                    .build());
         }
-
-        List<Long> gymIds = historyList.stream().map(GymEntranceHistory::getGymId).distinct().toList();
-        Map<Long, String> gymNames = gymRepository.findAllById(gymIds).stream()
-                .collect(Collectors.toMap(Gym::getId, Gym::getName));
-
-        java.util.stream.Stream<AdminQrScanHistoryResponse> stream = historyList.stream()
-                .map(h -> {
-                    String status = h.getStatus();
-                    if ("ELIGIBLE".equalsIgnoreCase(status))
-                        status = "Uğurlu";
-                    else if ("UNSUCCESSFUL".equalsIgnoreCase(status))
-                        status = "Uğursuz";
-
-                    return AdminQrScanHistoryResponse.builder()
-                            .dateTime(h.getScanDate() != null ? h.getScanDate().format(formatter) : "N/A")
-                            .gymName(gymNames.getOrDefault(h.getGymId(), "Unknown Gym"))
-                            .status(status)
-                            .failedReason(h.getReason())
-                            .platform(h.getPlatform() != null ? h.getPlatform() : "N/A")
-                            .userLatitude(h.getUserLatitude())
-                            .userLongitude(h.getUserLongitude())
-                            .distanceMeters(h.getDistanceMeters())
-                            .rawDate(h.getScanDate())
-                            .build();
-                });
-
-        if (query != null && !query.isBlank()) {
-            String lowerQuery = query.toLowerCase();
-            stream = stream.filter(res -> res.gymName().toLowerCase().contains(lowerQuery));
-        }
-
-        List<AdminQrScanHistoryResponse> result = stream.collect(Collectors.toList());
-
-        if (sort != null) {
-            switch (sort) {
-                case "gymName_asc":
-                    result.sort(
-                            Comparator.comparing(AdminQrScanHistoryResponse::gymName, String.CASE_INSENSITIVE_ORDER));
-                    break;
-                case "gymName_desc":
-                    result.sort(Comparator.comparing(AdminQrScanHistoryResponse::gymName, String.CASE_INSENSITIVE_ORDER)
-                            .reversed());
-                    break;
-                case "date_asc":
-                    result.sort(Comparator.comparing(AdminQrScanHistoryResponse::rawDate,
-                            Comparator.nullsLast(Comparator.naturalOrder())));
-                    break;
-                case "date_desc":
-                    result.sort(Comparator.comparing(AdminQrScanHistoryResponse::rawDate,
-                            Comparator.nullsLast(Comparator.naturalOrder())).reversed());
-                    break;
-                case "status_asc":
-                    result.sort(
-                            Comparator.comparing(AdminQrScanHistoryResponse::status, String.CASE_INSENSITIVE_ORDER));
-                    break;
-                case "status_desc":
-                    result.sort(Comparator.comparing(AdminQrScanHistoryResponse::status, String.CASE_INSENSITIVE_ORDER)
-                            .reversed());
-                    break;
-                case "platform_asc":
-                    result.sort(
-                            Comparator.comparing(AdminQrScanHistoryResponse::platform, String.CASE_INSENSITIVE_ORDER));
-                    break;
-                case "platform_desc":
-                    result.sort(Comparator
-                            .comparing(AdminQrScanHistoryResponse::platform, String.CASE_INSENSITIVE_ORDER).reversed());
-                    break;
-            }
-        }
-
-        return result;
+        return out;
     }
 
     @Override
