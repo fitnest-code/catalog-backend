@@ -4,6 +4,9 @@ import java.util.regex.Pattern;
 
 public final class PublicLandingMedia {
 
+    /** Legacy website (landing-frontend on production) still streams media here. */
+    public static final String PUBLIC_MEDIA_PATH = "/api/v1/public/landing/media/";
+
     private static final Pattern FILE_ID = Pattern.compile("^[1-9][0-9]{0,18}$");
     private static final Pattern FILE_ID_IN_PATH = Pattern.compile(
             "(?:/api/v1)?/(?:media/stream|public/landing/media)/([1-9][0-9]{0,18})(?:[/?].*)?$");
@@ -31,5 +34,11 @@ public final class PublicLandingMedia {
             candidate = candidate.substring(0, query);
         }
         return isSafeFileId(candidate) ? candidate : null;
+    }
+
+    /** Stored media → legacy public stream path; null for non-numeric ids so private storage URLs never leak. */
+    public static String toPublicUrl(String url) {
+        String fileId = extractFileId(url);
+        return fileId == null ? null : PUBLIC_MEDIA_PATH + fileId;
     }
 }
