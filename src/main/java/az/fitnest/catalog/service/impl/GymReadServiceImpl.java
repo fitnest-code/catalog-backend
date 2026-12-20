@@ -2236,20 +2236,10 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 return emptyPaginatedResponseV2(page, pageSize);
             List<SavedGym> saved = savedGymRepository.findByUserIdWithGym(userId);
             List<Gym> candidates = saved.stream().map(SavedGym::getGym).toList();
+            String foldedQ = az.fitnest.catalog.util.SearchText.fold(
+                    az.fitnest.catalog.util.SearchText.normalize(q));
             List<Gym> filtered = candidates.stream()
-                    .filter(g -> {
-                        if (q != null && !q.isBlank()) {
-                            String lowerQ = q.toLowerCase();
-                            boolean nameMatches = g.getName() != null && g.getName().toLowerCase().contains(lowerQ);
-                            boolean addressMatches = g.getAddress() != null && g.getAddress().getAddressText() != null
-                                    && g.getAddress().getAddressText().toLowerCase().contains(lowerQ);
-                            if (!nameMatches && !addressMatches) return false;
-                        }
-                        if (categoryId != null) {
-                            if (g.getCategories() == null || g.getCategories().stream().noneMatch(c -> c.getId().equals(categoryId))) return false;
-                        }
-                        return true;
-                    })
+                    .filter(g -> matchesSearchAndCategory(g, foldedQ, categoryId))
                     .collect(Collectors.toList());
 
             if (userLat != null && userLng != null) {
@@ -2261,34 +2251,36 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             org.springframework.data.domain.PageImpl<Gym> manualPage = new org.springframework.data.domain.PageImpl<>(paginated, pageable, filtered.size());
             gymPage = manualPage;
         } else {
-            String searchKey = (q != null && !q.isBlank()) ? q.trim() : null;
+            String searchPattern = az.fitnest.catalog.util.SearchText.likePattern(q);
 
             boolean hasSubscriptionFilter = (subscriptionId != null);
             List<Long> subscriptionIds = hasSubscriptionFilter ? java.util.Collections.singletonList(subscriptionId) : java.util.Collections.singletonList(-1L);
 
+            Pageable nativePageable = PageRequest.of(Math.max(0, page - 1), pageSize);
             if (userLat != null && userLng != null && ("CLOSEST".equalsIgnoreCase(type) || type == null || type.isEmpty() || "ALL".equalsIgnoreCase(type))) {
-                Pageable distancePageable = PageRequest.of(Math.max(0, page - 1), pageSize);
-                Page<Long> idPage = gymRepository.findAllClosestWithFiltersNativeIdsV2(searchKey, categoryId, hasSubscriptionFilter, subscriptionIds, userLat, userLng, distancePageable);
+                Page<Long> idPage = gymRepository.findAllClosestWithFiltersNativeIdsV2(searchPattern, categoryId, hasSubscriptionFilter, subscriptionIds, userLat, userLng, nativePageable);
                 
                 if (idPage.isEmpty()) {
-                    gymPage = Page.empty(distancePageable);
+                    gymPage = Page.empty(nativePageable);
                 } else {
                     List<Long> ids = idPage.getContent();
                     List<Gym> gyms = gymRepository.findWithListDetailsByIdIn(ids);
                     Map<Long, Gym> gymMap = gyms.stream().collect(Collectors.toMap(Gym::getId, g -> g));
                     List<Gym> sortedGyms = ids.stream().map(gymMap::get).filter(java.util.Objects::nonNull).toList();
-                    gymPage = new org.springframework.data.domain.PageImpl<>(sortedGyms, distancePageable, idPage.getTotalElements());
+                    gymPage = new org.springframework.data.domain.PageImpl<>(sortedGyms, nativePageable, idPage.getTotalElements());
                 }
             } else {
-                Page<Long> idPage = gymRepository.findGymIdsWithFiltersV2(searchKey, categoryId, hasSubscriptionFilter, subscriptionIds, pageable);
+                Page<Long> idPage = direction == Sort.Direction.ASC
+                        ? gymRepository.findGymIdsWithFiltersV2Asc(searchPattern, categoryId, hasSubscriptionFilter, subscriptionIds, nativePageable)
+                        : gymRepository.findGymIdsWithFiltersV2Desc(searchPattern, categoryId, hasSubscriptionFilter, subscriptionIds, nativePageable);
                 if (idPage.isEmpty()) {
-                    gymPage = Page.empty(pageable);
+                    gymPage = Page.empty(nativePageable);
                 } else {
                     List<Long> ids = idPage.getContent();
                     List<Gym> gyms = gymRepository.findWithListDetailsByIdIn(ids);
                     Map<Long, Gym> gymMap = gyms.stream().collect(Collectors.toMap(Gym::getId, g -> g));
                     List<Gym> sortedGyms = ids.stream().map(gymMap::get).filter(java.util.Objects::nonNull).toList();
-                    gymPage = new org.springframework.data.domain.PageImpl<>(sortedGyms, pageable, idPage.getTotalElements());
+                    gymPage = new org.springframework.data.domain.PageImpl<>(sortedGyms, nativePageable, idPage.getTotalElements());
                 }
             }
         }
@@ -2380,11 +2372,13 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         int safePage = Math.max(page, 1);
         int safeSize = Math.max(1, Math.min(pageSize, 100));
         String userLanguage = getUserLanguage(userId);
-        String searchKey = (q != null && !q.isBlank()) ? q.trim() : null;
+        String searchPattern = az.fitnest.catalog.util.SearchText.likePattern(q);
+        String foldedQuery = az.fitnest.catalog.util.SearchText.fold(
+                az.fitnest.catalog.util.SearchText.normalize(q));
         boolean filterHomeEligible = Boolean.TRUE.equals(homeEligible);
 
         // 1) Candidate IDs only (avoid hydrating list-details for the whole catalog).
-        List<Long> candidateIds = resolveGymListCandidateIdsV3(userId, type, searchKey, categoryId,
+        List<Long> candidateIds = resolveGymListCandidateIdsV3(userId, type, searchPattern, foldedQuery, categoryId,
                 subscriptionId, userLat, userLng, sortDir, filterHomeEligible, packageId, requestedRank);
         if (candidateIds.isEmpty()) {
             return emptyGymListResponseV3(safePage, safeSize);
@@ -2460,8 +2454,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
      * package/tier is known, reuses the post-purchase home-gym SQL prefilter so package
      * membership is enforced in the database before rule evaluation.
      */
-    private List<Long> resolveGymListCandidateIdsV3(Long userId, String type, String searchKey,
-                                                    Long categoryId, Long subscriptionId,
+    private List<Long> resolveGymListCandidateIdsV3(Long userId, String type, String searchPattern,
+                                                    String foldedQuery, Long categoryId, Long subscriptionId,
                                                     Double userLat, Double userLng, String sortDir,
                                                     boolean filterHomeEligible, Long packageId,
                                                     Integer requestedRank) {
@@ -2472,7 +2466,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             List<Gym> saved = savedGymRepository.findByUserIdWithGym(userId).stream()
                     .map(SavedGym::getGym)
                     .filter(java.util.Objects::nonNull)
-                    .filter(g -> matchesSearchAndCategory(g, searchKey, categoryId))
+                    .filter(g -> matchesSearchAndCategory(g, foldedQuery, categoryId))
                     .collect(Collectors.toCollection(java.util.ArrayList::new));
             if (userLat != null && userLng != null) {
                 saved.sort(Comparator.comparingDouble(g -> distanceTo(g, userLat, userLng)));
@@ -2486,25 +2480,26 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         List<Long> subscriptionIds = hasSubscriptionFilter
                 ? java.util.Collections.singletonList(subscriptionId)
                 : java.util.Collections.singletonList(-1L);
-        Sort.Direction direction = "asc".equalsIgnoreCase(sortDir)
-                ? Sort.Direction.ASC : Sort.Direction.DESC;
+        boolean asc = "asc".equalsIgnoreCase(sortDir);
         boolean closest = userLat != null && userLng != null && ("CLOSEST".equalsIgnoreCase(type)
                 || type == null || type.isEmpty() || "ALL".equalsIgnoreCase(type));
 
         Page<Long> idPage;
         if (useHomeSql && closest) {
-            idPage = gymRepository.findClosestHomeGymIds(searchKey, categoryId, hierarchyPackageIds,
+            idPage = gymRepository.findClosestHomeGymIds(searchPattern, categoryId, hierarchyPackageIds,
                     userLat, userLng, Pageable.unpaged());
         } else if (useHomeSql) {
-            idPage = gymRepository.findHomeGymIds(searchKey, categoryId, hierarchyPackageIds,
+            idPage = gymRepository.findHomeGymIds(searchPattern, categoryId, hierarchyPackageIds,
                     Pageable.unpaged());
         } else if (closest) {
-            idPage = gymRepository.findAllClosestWithFiltersNativeIdsV2(searchKey, categoryId,
+            idPage = gymRepository.findAllClosestWithFiltersNativeIdsV2(searchPattern, categoryId,
                     hasSubscriptionFilter, subscriptionIds, userLat, userLng, Pageable.unpaged());
         } else {
-            idPage = gymRepository.findGymIdsWithFiltersV2(searchKey, categoryId,
-                    hasSubscriptionFilter, subscriptionIds,
-                    Pageable.unpaged(Sort.by(direction, "createdDate")));
+            idPage = asc
+                    ? gymRepository.findGymIdsWithFiltersV2Asc(searchPattern, categoryId,
+                            hasSubscriptionFilter, subscriptionIds, Pageable.unpaged())
+                    : gymRepository.findGymIdsWithFiltersV2Desc(searchPattern, categoryId,
+                            hasSubscriptionFilter, subscriptionIds, Pageable.unpaged());
         }
         return idPage.getContent();
     }
@@ -2580,13 +2575,11 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 : Boolean.TRUE.equals(info.eligibleForRequestedTier());
     }
 
-    private boolean matchesSearchAndCategory(Gym gym, String searchKey, Long categoryId) {
-        if (searchKey != null) {
-            String lowerQ = searchKey.toLowerCase(java.util.Locale.ROOT);
-            boolean nameMatches = gym.getName() != null
-                    && gym.getName().toLowerCase(java.util.Locale.ROOT).contains(lowerQ);
-            boolean addressMatches = gym.getAddress() != null && gym.getAddress().getAddressText() != null
-                    && gym.getAddress().getAddressText().toLowerCase(java.util.Locale.ROOT).contains(lowerQ);
+    private boolean matchesSearchAndCategory(Gym gym, String foldedQuery, Long categoryId) {
+        if (foldedQuery != null) {
+            boolean nameMatches = az.fitnest.catalog.util.SearchText.containsFolded(gym.getName(), foldedQuery);
+            boolean addressMatches = gym.getAddress() != null
+                    && az.fitnest.catalog.util.SearchText.containsFolded(gym.getAddress().getAddressText(), foldedQuery);
             if (!nameMatches && !addressMatches) {
                 return false;
             }

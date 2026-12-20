@@ -28,8 +28,8 @@ public interface GymRepository
             "OR EXISTS (SELECT 1 FROM gym_main_categories gmc WHERE gmc.gym_id = g.id AND gmc.category_id = :categoryId) " +
             "OR EXISTS (SELECT 1 FROM gym_sub_categories gsc WHERE gsc.gym_id = g.id AND gsc.category_id = :categoryId)) " +
             "AND (CAST(:q AS text) IS NULL " +
-            "OR translate(lower(g.name), '" + az.fitnest.catalog.util.SearchText.SQL_FROM + "', '" + az.fitnest.catalog.util.SearchText.SQL_TO + "') LIKE CAST(:q AS text) ESCAPE '\\' " +
-            "OR translate(lower(g.address_text), '" + az.fitnest.catalog.util.SearchText.SQL_FROM + "', '" + az.fitnest.catalog.util.SearchText.SQL_TO + "') LIKE CAST(:q AS text) ESCAPE '\\')";
+            "OR " + az.fitnest.catalog.util.SearchText.SQL_FOLD_PRE + "g.name" + az.fitnest.catalog.util.SearchText.SQL_FOLD_POST + " LIKE CAST(:q AS text) ESCAPE '\\' " +
+            "OR " + az.fitnest.catalog.util.SearchText.SQL_FOLD_PRE + "g.address_text" + az.fitnest.catalog.util.SearchText.SQL_FOLD_POST + " LIKE CAST(:q AS text) ESCAPE '\\')";
 
 
     @org.springframework.data.jpa.repository.Query(value = "SELECT * FROM gyms WHERE latitude BETWEEN :minLat AND :maxLat AND longitude BETWEEN :minLng AND :maxLng " +
@@ -169,7 +169,7 @@ public interface GymRepository
             value = "SELECT g FROM Gym g " +
                     "WHERE (:hasSubscriptionFilter = false OR EXISTS (SELECT s FROM g.subscriptions s WHERE s.packageId IN :subscriptionIds)) " +
                     "AND (:categoryId IS NULL OR EXISTS (SELECT mc FROM g.mainCategories mc WHERE mc.id = :categoryId)) " +
-                    "AND (:q IS NULL OR LOWER(g.name) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR LOWER(g.description) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR LOWER(g.address.addressText) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')))"
+                    "AND (:q IS NULL OR LOWER(REPLACE(g.name, 'İ', 'I')) LIKE LOWER(CONCAT('%', REPLACE(CAST(:q AS string), 'İ', 'I'), '%')) OR LOWER(REPLACE(g.description, 'İ', 'I')) LIKE LOWER(CONCAT('%', REPLACE(CAST(:q AS string), 'İ', 'I'), '%')) OR LOWER(REPLACE(g.address.addressText, 'İ', 'I')) LIKE LOWER(CONCAT('%', REPLACE(CAST(:q AS string), 'İ', 'I'), '%')))"
     )
     org.springframework.data.domain.Page<Gym> findAllGymsWithFilters(
             @org.springframework.data.repository.query.Param("q") String q,
@@ -183,7 +183,7 @@ public interface GymRepository
                     "WHERE g.status = az.fitnest.catalog.model.enums.GymStatus.ACTIVE " +
                     "AND (:hasSubscriptionFilter = false OR EXISTS (SELECT s FROM g.subscriptions s WHERE s.packageId IN :subscriptionIds)) " +
                     "AND (:categoryId IS NULL OR EXISTS (SELECT mc FROM g.mainCategories mc WHERE mc.id = :categoryId)) " +
-                    "AND (:q IS NULL OR LOWER(g.name) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR LOWER(g.description) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR LOWER(g.address.addressText) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')))"
+                    "AND (:q IS NULL OR LOWER(REPLACE(g.name, 'İ', 'I')) LIKE LOWER(CONCAT('%', REPLACE(CAST(:q AS string), 'İ', 'I'), '%')) OR LOWER(REPLACE(g.description, 'İ', 'I')) LIKE LOWER(CONCAT('%', REPLACE(CAST(:q AS string), 'İ', 'I'), '%')) OR LOWER(REPLACE(g.address.addressText, 'İ', 'I')) LIKE LOWER(CONCAT('%', REPLACE(CAST(:q AS string), 'İ', 'I'), '%')))"
     )
     org.springframework.data.domain.Page<Long> findGymIdsWithFilters(
             @org.springframework.data.repository.query.Param("q") String q,
@@ -283,14 +283,30 @@ public interface GymRepository
     @org.springframework.data.jpa.repository.Query("SELECT COUNT(g) FROM Gym g WHERE g.workHoursMan IS NOT EMPTY")
     long countGymsWithWorkHoursMan();
 
+    String FILTER_V2_WHERE = "WHERE g.status = 'ACTIVE' " +
+            "AND (:hasSubscriptionFilter = false OR EXISTS (SELECT 1 FROM gym_subscriptions gs WHERE gs.gym_id = g.id AND gs.package_id IN :subscriptionIds)) " +
+            "AND (:categoryId IS NULL OR EXISTS (SELECT 1 FROM gym_main_categories gmc WHERE gmc.gym_id = g.id AND gmc.category_id = :categoryId) " +
+            "OR EXISTS (SELECT 1 FROM gym_sub_categories gsc WHERE gsc.gym_id = g.id AND gsc.category_id = :categoryId)) " +
+            "AND (CAST(:q AS text) IS NULL OR " + az.fitnest.catalog.util.SearchText.SQL_FOLD_PRE + "g.name" + az.fitnest.catalog.util.SearchText.SQL_FOLD_POST + " LIKE CAST(:q AS text) ESCAPE '\\' OR " + az.fitnest.catalog.util.SearchText.SQL_FOLD_PRE + "g.description" + az.fitnest.catalog.util.SearchText.SQL_FOLD_POST + " LIKE CAST(:q AS text) ESCAPE '\\' OR " + az.fitnest.catalog.util.SearchText.SQL_FOLD_PRE + "g.address_text" + az.fitnest.catalog.util.SearchText.SQL_FOLD_POST + " LIKE CAST(:q AS text) ESCAPE '\\')";
+
     @org.springframework.data.jpa.repository.Query(
-            value = "SELECT g.id FROM Gym g " +
-                    "WHERE g.status = az.fitnest.catalog.model.enums.GymStatus.ACTIVE " +
-                    "AND (:hasSubscriptionFilter = false OR EXISTS (SELECT s FROM g.subscriptions s WHERE s.packageId IN :subscriptionIds)) " +
-                    "AND (:categoryId IS NULL OR EXISTS (SELECT mc FROM g.mainCategories mc WHERE mc.id = :categoryId) OR EXISTS (SELECT sc FROM g.subCategories sc WHERE sc.id = :categoryId)) " +
-                    "AND (:q IS NULL OR LOWER(g.name) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR LOWER(g.description) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR LOWER(g.address.addressText) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')))"
+            value = "SELECT g.id FROM gyms g " + FILTER_V2_WHERE + " ORDER BY g.created_date ASC, g.id ASC",
+            countQuery = "SELECT count(*) FROM gyms g " + FILTER_V2_WHERE,
+            nativeQuery = true
     )
-    org.springframework.data.domain.Page<Long> findGymIdsWithFiltersV2(
+    org.springframework.data.domain.Page<Long> findGymIdsWithFiltersV2Asc(
+            @org.springframework.data.repository.query.Param("q") String q,
+            @org.springframework.data.repository.query.Param("categoryId") Long categoryId,
+            @org.springframework.data.repository.query.Param("hasSubscriptionFilter") boolean hasSubscriptionFilter,
+            @org.springframework.data.repository.query.Param("subscriptionIds") List<Long> subscriptionIds,
+            org.springframework.data.domain.Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(
+            value = "SELECT g.id FROM gyms g " + FILTER_V2_WHERE + " ORDER BY g.created_date DESC, g.id DESC",
+            countQuery = "SELECT count(*) FROM gyms g " + FILTER_V2_WHERE,
+            nativeQuery = true
+    )
+    org.springframework.data.domain.Page<Long> findGymIdsWithFiltersV2Desc(
             @org.springframework.data.repository.query.Param("q") String q,
             @org.springframework.data.repository.query.Param("categoryId") Long categoryId,
             @org.springframework.data.repository.query.Param("hasSubscriptionFilter") boolean hasSubscriptionFilter,
@@ -299,23 +315,9 @@ public interface GymRepository
 
     @org.springframework.data.jpa.repository.Query(
             value = "SELECT g.id FROM gyms g " +
-                    "LEFT JOIN gym_subscriptions gs ON g.id = gs.gym_id " +
-                    "LEFT JOIN gym_main_categories gmc ON g.id = gmc.gym_id " +
-                    "LEFT JOIN gym_sub_categories gsc ON g.id = gsc.gym_id " +
-                    "WHERE g.status = 'ACTIVE' " +
-                    "AND (:hasSubscriptionFilter = false OR gs.package_id IN :subscriptionIds) " +
-                    "AND (:categoryId IS NULL OR gmc.category_id = :categoryId OR gsc.category_id = :categoryId) " +
-                    "AND (:q IS NULL OR LOWER(g.name) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) OR LOWER(g.description) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) OR LOWER(g.address_text) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%'))) " +
-                    "GROUP BY g.id, g.latitude, g.longitude " +
-                    "ORDER BY (6371 * acos(least(1, cos(radians(:userLat)) * cos(radians(g.latitude)) * cos(radians(g.longitude) - radians(:userLng)) + sin(radians(:userLat)) * sin(radians(g.latitude))))) ASC",
-            countQuery = "SELECT count(DISTINCT g.id) FROM gyms g " +
-                    "LEFT JOIN gym_subscriptions gs ON g.id = gs.gym_id " +
-                    "LEFT JOIN gym_main_categories gmc ON g.id = gmc.gym_id " +
-                    "LEFT JOIN gym_sub_categories gsc ON g.id = gsc.gym_id " +
-                    "WHERE g.status = 'ACTIVE' " +
-                    "AND (:hasSubscriptionFilter = false OR gs.package_id IN :subscriptionIds) " +
-                    "AND (:categoryId IS NULL OR gmc.category_id = :categoryId OR gsc.category_id = :categoryId) " +
-                    "AND (:q IS NULL OR LOWER(g.name) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) OR LOWER(g.description) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')) OR LOWER(g.address_text) LIKE LOWER(CONCAT('%', CAST(:q AS text), '%')))",
+                    FILTER_V2_WHERE + " " +
+                    "ORDER BY (6371 * acos(least(1, cos(radians(:userLat)) * cos(radians(g.latitude)) * cos(radians(g.longitude) - radians(:userLng)) + sin(radians(:userLat)) * sin(radians(g.latitude))))) ASC, g.id ASC",
+            countQuery = "SELECT count(*) FROM gyms g " + FILTER_V2_WHERE,
             nativeQuery = true
     )
     org.springframework.data.domain.Page<Long> findAllClosestWithFiltersNativeIdsV2(

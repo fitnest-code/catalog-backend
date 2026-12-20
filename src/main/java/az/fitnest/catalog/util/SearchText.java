@@ -12,9 +12,27 @@ public final class SearchText {
     public static final String SQL_FROM = "ıəöüşçğİ";
     public static final String SQL_TO = "ieouscgi";
 
+    /**
+     * Compile-time SQL fold fragments matching {@link #fold(String)}: maps {@code İ} before
+     * {@code lower()} so UTF-8 locales where {@code lower('İ')} expands to {@code i + U+0307}
+     * still fold to ASCII {@code i}.
+     */
+    public static final String SQL_FOLD_PRE = "translate(lower(replace(coalesce(";
+    public static final String SQL_FOLD_POST = ",''), 'İ', 'i')), 'ıəöüşçğ', 'ieouscg')";
+
     private static final Locale AZ = Locale.forLanguageTag("az");
 
     private SearchText() {}
+
+    /** Runtime helper wrapping {@code expr} with {@link #SQL_FOLD_PRE} and {@link #SQL_FOLD_POST}. */
+    public static String sqlFold(String expr) {
+        return SQL_FOLD_PRE + expr + SQL_FOLD_POST;
+    }
+
+    /** Returns true when {@code text} contains {@code foldedQuery} after {@link #fold(String)}. */
+    public static boolean containsFolded(String text, String foldedQuery) {
+        return text != null && foldedQuery != null && fold(text).contains(foldedQuery);
+    }
 
     /** Trim + collapse spaces; null/blank -> null. Longer than {@link #MAX_LENGTH} is truncated (not rejected). */
     public static String normalize(String raw) {

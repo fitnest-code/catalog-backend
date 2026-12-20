@@ -33,4 +33,18 @@ class SearchTextTest {
         assertNull(SearchText.phoneDigits("12"));
         assertEquals("994555", SearchText.phoneDigits("+994 55-5"));
     }
+
+    @Test
+    void sqlFoldMapsCapitalDottedIBeforeLower() {
+        String sql = SearchText.sqlFold("g.name");
+        assertTrue(sql.contains("replace(coalesce(g.name,''), 'İ', 'i')"));
+        assertTrue(sql.contains("translate(lower("));
+    }
+
+    @Test
+    void containsFoldedMatchesAzerbaijaniLetters() {
+        assertTrue(SearchText.containsFolded("İSBO fitness ACADEMY", SearchText.fold("İsb")));
+        assertTrue(SearchText.containsFolded("İSBO fitness ACADEMY", SearchText.fold("isb")));
+        assertTrue(SearchText.containsFolded("İsbo fitness", SearchText.fold("ISBO")));
+    }
 }
