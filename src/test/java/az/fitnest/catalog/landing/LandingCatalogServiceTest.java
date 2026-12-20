@@ -40,7 +40,7 @@ class LandingCatalogServiceTest {
 
     LandingCatalogServiceTest() {
         Localized az = new Localized(new Listing<>(List.of(GYM_1, GYM_2, GYM_3), null),
-                Map.of(1L, new LandingGymDetail(GYM_1.card(), List.of(), List.of(), null, List.of(), null)));
+                Map.of(1L, new LandingGymDetail(GYM_1.card(), List.of(), List.of(), null, List.of(), null, List.of())));
         when(loader.load()).thenReturn(
                 new LandingCatalog(Map.of(LandingLanguage.AZ, az), new Listing<>(List.of(STORE), null), Map.of(9L, STORE.card()), List.of(), null, Set.of("77")));
         cache.refreshStale();

@@ -8,6 +8,7 @@ import az.fitnest.catalog.landing.dto.LandingCategory;
 import az.fitnest.catalog.landing.dto.LandingFilters;
 import az.fitnest.catalog.landing.dto.LandingGymCard;
 import az.fitnest.catalog.landing.dto.LandingGymDetail;
+import az.fitnest.catalog.landing.dto.LandingPlanServices;
 import az.fitnest.catalog.landing.dto.LandingLogo;
 import az.fitnest.catalog.landing.dto.LandingPlace;
 import az.fitnest.catalog.landing.dto.LandingStats;
@@ -117,15 +118,17 @@ class LandingCatalogLoader {
         Map<Long, String> planNames = plans.stream().filter(SubscriptionPackageInfo::getIsActive).collect(Collectors.toMap(
                 SubscriptionPackageInfo::getPackageId, SubscriptionPackageInfo::getName, (first, second) -> first));
         Map<Long, List<String>> tiers = new HashMap<>();
+        Map<Long, Map<String, List<SupportedService>>> servicesByTier = new HashMap<>();
         for (Gym gym : gyms) {
             tiers.put(gym.getId(), tiers(gym, offered.get(gym.getId()), planNames));
+            servicesByTier.put(gym.getId(), servicesByTier(gym, offered.get(gym.getId()), planNames));
         }
 
         Media media = new Media();
         Translations translations = translations();
         Map<LandingLanguage, Localized> byLanguage = new EnumMap<>(LandingLanguage.class);
         for (LandingLanguage language : LandingLanguage.values()) {
-            byLanguage.put(language, localize(gyms, photos, tiers, language, translations, media));
+            byLanguage.put(language, localize(gyms, photos, tiers, servicesByTier, language, translations, media));
         }
         Listing<LandingStoreCard> storeList = storeList(stores, planNames, media);
         List<LandingLogo> logos = gymImageRepository.findActiveGymLogos(MAX_LOGOS).stream()
@@ -139,12 +142,13 @@ class LandingCatalogLoader {
     }
 
     private Localized localize(List<Gym> gyms, Map<Long, List<String>> photos, Map<Long, List<String>> tiers,
+                               Map<Long, Map<String, List<SupportedService>>> servicesByTier,
                                LandingLanguage language, Translations translations, Media media) {
         List<Entry<LandingGymCard>> entries = new ArrayList<>(gyms.size());
         Map<Long, LandingGymDetail> details = HashMap.newHashMap(gyms.size());
         for (Gym gym : gyms) {
             LandingGymDetail detail = detail(gym, photos.getOrDefault(gym.getId(), List.of()),
-                    tiers.get(gym.getId()), language, translations, media);
+                    tiers.get(gym.getId()), servicesByTier.get(gym.getId()), language, translations, media);
             LandingGymCard card = detail.card();
             details.put(gym.getId(), detail);
             entries.add(new Entry<>(card.gymId(), card,
@@ -188,6 +192,7 @@ class LandingCatalogLoader {
     }
 
     private LandingGymDetail detail(Gym gym, List<String> photos, List<String> tiers,
+                                    Map<String, List<SupportedService>> servicesByTier,
                                     LandingLanguage language, Translations translations, Media media) {
         Address address = gym.getAddress() == null ? new Address() : gym.getAddress();
         String cover = media.url(gym.getCoverImageUrl());
@@ -231,7 +236,56 @@ class LandingCatalogLoader {
                 // Higher plans get in too; the raw list stays for the stats (gyms that sell Platinum).
                 LandingMembershipSupport.tiersFrom(tiers.getFirst()));
         return new LandingGymDetail(card, gallery, workHours(gym, language), textAndNote[0],
-                List.copyOf(amenities), clean(firstNonBlank(note, textAndNote[1]), 500));
+                List.copyOf(amenities), clean(firstNonBlank(note, textAndNote[1]), 500),
+                planServices(card.accessMemberships(), servicesByTier).stream()
+                        .map(plan -> new LandingPlanServices(plan.getKey(), plan.getValue().stream()
+                                .map(service -> serviceOf(service, language, translations, media))
+                                .filter(service -> service.name() != null)
+                                .distinct()
+                                .toList()))
+                        .toList());
+    }
+
+    /** The services the gym lists per plan tier (only plans it still offers), each tier's own rows merged. */
+    private static Map<String, List<SupportedService>> servicesByTier(Gym gym, Set<Long> offered,
+                                                                     Map<Long, String> planNames) {
+        Map<String, Set<SupportedService>> byTier = new HashMap<>();
+        gym.getSubscriptions().stream()
+                .filter(row -> row.getPackageId() != null && (offered == null || offered.contains(row.getPackageId()))
+                        && planNames.containsKey(row.getPackageId()))
+                .forEach(row -> byTier.computeIfAbsent(
+                                LandingMembershipSupport.membershipFromName(planNames.get(row.getPackageId())),
+                                tier -> new HashSet<>())
+                        .addAll(row.getSupportedServices()));
+        Map<String, List<SupportedService>> sorted = new HashMap<>();
+        byTier.forEach((tier, services) -> sorted.put(tier,
+                services.stream().sorted(Comparator.comparing(SupportedService::getId)).toList()));
+        return sorted;
+    }
+
+    /**
+     * One entry per tier the gym admits, lowest first. A tier without services of its own gets those of the nearest
+     * lower tier (higher plans enter too, with at least the same). Empty when the gym lists no services per plan.
+     */
+    static <S> List<Map.Entry<String, List<S>>> planServices(List<String> admitted, Map<String, List<S>> byTier) {
+        if (byTier == null || byTier.values().stream().allMatch(List::isEmpty)) {
+            return List.of();
+        }
+        List<Map.Entry<String, List<S>>> out = new ArrayList<>();
+        List<S> previous = List.of();
+        for (String tier : admitted) {
+            List<S> own = byTier.getOrDefault(tier, List.of());
+            previous = own.isEmpty() ? previous : own;
+            out.add(Map.entry(tier, previous));
+        }
+        return out;
+    }
+
+    private static LandingCategory serviceOf(SupportedService service, LandingLanguage language,
+                                             Translations translations, Media media) {
+        return new LandingCategory(clean(firstNonBlank(
+                translations.get("SUPPORTEDSERVICE", service.getId(), "name", language), service.getName()), 120),
+                media.url(service.getIconUrl()));
     }
 
     private static List<LandingCategory> categories(Gym gym, LandingLanguage language, Translations translations,

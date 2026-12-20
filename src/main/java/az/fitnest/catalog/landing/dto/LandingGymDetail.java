@@ -10,6 +10,8 @@ public record LandingGymDetail(
         List<String> workHours,
         String description,
         List<String> amenities,
-        String note
+        String note,
+        /* Per plan the gym admits, lowest first; empty when the gym has no services per plan. */
+        List<LandingPlanServices> planServices
 ) {
 }
