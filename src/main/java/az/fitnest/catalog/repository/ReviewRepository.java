@@ -16,6 +16,16 @@ public interface ReviewRepository
     @Query("SELECT new map(AVG(r.rating) as avgRating, COUNT(r) as totalCount) FROM Gym g JOIN g.reviews r WHERE g.id = :gymId AND r.status = 'ACCEPTED'")
     public java.util.Map<String, Object> getRatingAndCountByGymId(@Param("gymId") Long gymId);
 
+    /** Every gym's reviews for the admin list; the gym comes in the same query. {@code like} is "%text%" in lower case, or "" for no search. */
+    @Query(value = "SELECT r FROM Review r JOIN FETCH r.gym g WHERE (:status IS NULL OR r.status = :status) " +
+                   "AND (:like = '' OR LOWER(r.comment) LIKE :like OR LOWER(g.name) LIKE :like OR CAST(r.id AS string) = :exact)",
+           countQuery = "SELECT COUNT(r) FROM Review r JOIN r.gym g WHERE (:status IS NULL OR r.status = :status) " +
+                   "AND (:like = '' OR LOWER(r.comment) LIKE :like OR LOWER(g.name) LIKE :like OR CAST(r.id AS string) = :exact)")
+    Page<Review> findAdminList(@Param("status") az.fitnest.catalog.model.enums.ReviewStatus status,
+                               @Param("like") String like,
+                               @Param("exact") String exact,
+                               Pageable pageable);
+
     public Page<Review> findByStatus(az.fitnest.catalog.model.enums.ReviewStatus status, Pageable pageable);
 
     @Query("SELECT r FROM Review r WHERE r.gym.id = :gymId AND (:status IS NULL OR r.status = :status) " +

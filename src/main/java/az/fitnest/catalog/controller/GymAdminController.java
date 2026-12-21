@@ -65,6 +65,7 @@ public class GymAdminController {
     private final az.fitnest.catalog.service.GymEntranceService gymEntranceService;
     private final az.fitnest.catalog.service.admin.GymImagesService gymImagesService;
     private final az.fitnest.catalog.service.admin.PartnerGymsService partnerGymsService;
+    private final az.fitnest.catalog.service.admin.AdminReviewListService adminReviewListService;
 
     @Operation(summary = "Yeni idman zalı yaradın", description = "Sistemə yeni idman zalı əlavə edir. ADMIN rolu tələb olunur.")
     @PreAuthorize("hasRole('ADMIN')")
@@ -156,6 +157,18 @@ public class GymAdminController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int pageSize) {
         return ResponseEntity.ok(gymReviewService.getGymReviewsAdmin(gymId, status, search, page, pageSize, sort));
+    }
+
+    @Operation(summary = "Bütün zalların rəylərini alın", description = "Bütün zallara yazılmış rəyləri zal adı ilə birlikdə gətirir. Status, axtarış (şərh, zal adı, rəy ID) və sıralama mümkündür. ADMIN rolu tələb olunur.")
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/v1/admin/gyms/reviews")
+    public ResponseEntity<PaginatedResponse<az.fitnest.catalog.dto.response.AdminReviewRow>> getAllReviews(
+            @RequestParam(required = false) az.fitnest.catalog.model.enums.ReviewStatus status,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "newest") String sort,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "10") int pageSize) {
+        return ResponseEntity.ok(adminReviewListService.list(status, search, sort, page, pageSize));
     }
 
     @Operation(summary = "Rəy detallarını alın", description = "Müəyyən bir rəyin detallarını gətirir.")
