@@ -74,7 +74,9 @@ public class AdminReviewListService {
                 r.getStatus() != null ? r.getStatus().name() : null,
                 r.getCreatedDate() != null ? r.getCreatedDate().toLocalDate() : null,
                 r.getGym() != null ? r.getGym().getId() : r.getGymId(),
-                r.getGym() != null ? r.getGym().getName() : null);
+                r.getGym() != null ? r.getGym().getName() : null,
+                // Same row as the name: the gym comes with the review (JOIN FETCH), no extra query.
+                r.getGym() != null ? r.getGym().getCoverImageUrl() : null);
     }
 
     static Sort sortOf(String sort) {

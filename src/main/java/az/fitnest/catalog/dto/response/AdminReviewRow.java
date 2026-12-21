@@ -13,5 +13,7 @@ public record AdminReviewRow(
         String status,
         @JsonFormat(pattern = "yyyy-MM-dd") LocalDate created_at,
         Long gym_id,
-        String gym_name
+        String gym_name,
+        /** The gym's main (cover) image: a URL or a media key. */
+        String gym_image_url
 ) {}

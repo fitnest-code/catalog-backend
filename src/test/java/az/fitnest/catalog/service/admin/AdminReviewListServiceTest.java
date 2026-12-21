@@ -36,6 +36,7 @@ class AdminReviewListServiceTest {
         Gym gym = new Gym();
         gym.setId(gymId);
         gym.setName(gymName);
+        gym.setCoverImageUrl("gyms/" + gymId + "/cover.jpg");
         Review r = new Review();
         r.setId(id);
         r.setUserId(userId);
@@ -53,6 +54,7 @@ class AdminReviewListServiceTest {
         PaginatedResponse<AdminReviewRow> res = service.list(null, null, null, 1, 10);
 
         assertThat(res.items()).extracting(AdminReviewRow::gym_name).containsExactly("Atlas", "Mars");
+        assertThat(res.items()).extracting(AdminReviewRow::gym_image_url).containsExactly("gyms/10/cover.jpg", "gyms/11/cover.jpg");
         assertThat(res.items().get(0).author().full_name()).isEqualTo("Aysel Məmmədova");
         assertThat(res.items().get(1).author().full_name()).isEqualTo("User 8");
         verify(users, times(1)).getUsersByIds(anyCollection());
