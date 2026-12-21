@@ -121,6 +121,7 @@ public class CatalogAnalyticsGrpcService extends GymServiceGrpc.GymServiceImplBa
                 .map(admin -> GymAdminDetail.newBuilder()
                         .setUserId(admin.getUserId() != null ? admin.getUserId() : 0L)
                         .setGymName(admin.getGym() != null ? admin.getGym().getName() : "")
+                        .setGymId(admin.getGym() != null && admin.getGym().getId() != null ? admin.getGym().getId() : 0L)
                         .setRole(admin.getRole() != null ? admin.getRole() : "")
                         .setPhoneNumber(admin.getPhoneNumber() != null ? admin.getPhoneNumber() : "")
                         .setEmail(admin.getEmail() != null ? admin.getEmail() : "")
