@@ -1,6 +1,7 @@
 package az.fitnest.catalog.service.admin;
 
 import az.fitnest.catalog.dto.response.GymPaymentReportItem;
+import az.fitnest.catalog.dto.response.GymPaymentReportPage;
 import az.fitnest.catalog.dto.response.QrScansReportResponse;
 import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.model.entity.GymPackagePrice;
@@ -12,6 +13,7 @@ import az.fitnest.catalog.service.PackageDirectory;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import java.text.Normalizer;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -21,6 +23,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -152,6 +155,48 @@ public class GymReportService {
         }
 
         return responseList;
+    }
+
+    /** Tier words per plan, checked in this order (same rule as the admin's planTier). */
+    private static final List<Map.Entry<String, List<String>>> TIER_WORDS = List.of(
+            Map.entry("platinum", List.of("platin", "платин")),
+            Map.entry("gold", List.of("gold", "qizil", "золот")),
+            Map.entry("silver", List.of("silver", "gumus", "серебр")),
+            Map.entry("bronze", List.of("bronz", "burunc", "бронз")));
+
+    /**
+     * {@link #gymPayments} narrowed by gym name ({@code q}, case and Azerbaijani letters ignored) and plan tier
+     * ({@code subscription}: bronze, silver, gold or platinum; a name of none of them counts as bronze, as the
+     * admin shows it), then one page of it. Size is 1..100.
+     */
+    public GymPaymentReportPage gymPaymentsPage(LocalDateTime startDate, LocalDateTime endDate,
+                                                String q, String subscription, int page, int size) {
+        String wanted = q == null || q.isBlank() ? null : fold(q);
+        String tier = subscription == null || subscription.isBlank() ? null : subscription.trim().toLowerCase(Locale.ROOT);
+        List<GymPaymentReportItem> rows = gymPayments(startDate, endDate).stream()
+                .filter(row -> wanted == null || (row.gymName() != null && fold(row.gymName()).contains(wanted)))
+                .filter(row -> tier == null || tier.equals(tierOf(row.subscription())))
+                .toList();
+        int safeSize = Math.min(Math.max(size, 1), 100);
+        int safePage = Math.max(page, 0);
+        int from = (int) Math.min((long) safePage * safeSize, rows.size());
+        int to = Math.min(from + safeSize, rows.size());
+        return new GymPaymentReportPage(rows.subList(from, to), safePage, safeSize, rows.size(),
+                (rows.size() + safeSize - 1) / safeSize,
+                rows.stream().mapToLong(GymPaymentReportItem::qrCount).sum(),
+                rows.stream().mapToDouble(GymPaymentReportItem::baseAmount).sum());
+    }
+
+    static String tierOf(String name) {
+        String n = name == null ? "" : fold(name);
+        return TIER_WORDS.stream().filter(e -> e.getValue().stream().anyMatch(n::contains))
+                .map(Map.Entry::getKey).findFirst().orElse("bronze");
+    }
+
+    /** Lower case without Azerbaijani marks (İ/ı→i, ş→s, ə→e...), so "idman" finds "İdman". */
+    static String fold(String value) {
+        return Normalizer.normalize(value.trim().toLowerCase(Locale.ROOT), Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "").replace('ı', 'i').replace('ə', 'e');
     }
 
     /**

@@ -51,6 +51,60 @@ class GymReportControllerGymPaymentsTest {
                 appQrCodeService);
     }
 
+    /** The report without page: the whole list, as before. */
+    @SuppressWarnings("unchecked")
+    private ResponseEntity<List<GymPaymentReportItem>> report(LocalDateTime start, LocalDateTime end) {
+        return (ResponseEntity<List<GymPaymentReportItem>>) controller.getGymPaymentsReport(start, end, null, null, null, 20);
+    }
+
+    @Test
+    void gymPayments_pageSearchesNameAndFiltersTier() {
+        // Three gyms: two bronze-priced, one gold-priced.
+        when(gymEntranceHistoryRepository.getGymPaymentsReport(any(), any())).thenReturn(List.<Object[]>of(
+                new Object[]{1L, null, 2L, 7.0}, new Object[]{2L, null, 1L, 3.5}, new Object[]{3L, null, 4L, 40.0}));
+        List<Gym> gyms = new java.util.ArrayList<>();
+        Object[][] spec = {{1L, "İdman Mərkəzi", 1201L, 3.5}, {2L, "Puls Fitness", 1201L, 3.5}, {3L, "Gold Gym", 1203L, 10.0}};
+        for (Object[] g : spec) {
+            GymSubscription sub = new GymSubscription();
+            sub.setPackageId((Long) g[2]);
+            sub.setDailyPrice((Double) g[3]);
+            Gym gym = new Gym();
+            gym.setId((Long) g[0]);
+            gym.setName((String) g[1]);
+            gym.setSubscriptions(Set.of(sub));
+            gyms.add(gym);
+        }
+        when(gymRepository.findWithListDetailsByIdIn(anyList())).thenReturn(gyms);
+        when(gymPackagePriceRepository
+                .findByGymIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDescPackageIdAsc(anyLong(), any()))
+                .thenReturn(List.of());
+        when(orderServiceGrpcClient.getPackageNamesByIds(anyList())).thenReturn(List.of(
+                PackageNameInfo.newBuilder().setPackageId(1201L).setName("Bronze").build(),
+                PackageNameInfo.newBuilder().setPackageId(1203L).setName("Gold").build()));
+        LocalDateTime from = LocalDateTime.of(2026, 11, 1, 0, 0);
+        LocalDateTime to = LocalDateTime.of(2026, 11, 28, 23, 59);
+
+        var all = (az.fitnest.catalog.dto.response.GymPaymentReportPage)
+                controller.getGymPaymentsReport(from, to, null, null, 0, 2).getBody();
+        assertEquals(3, all.totalElements());
+        assertEquals(2, all.totalPages());
+        assertEquals(2, all.content().size());
+        assertEquals(7, all.totalQrCount());
+        assertEquals(50.5, all.totalAmount(), 0.001);
+        var second = (az.fitnest.catalog.dto.response.GymPaymentReportPage)
+                controller.getGymPaymentsReport(from, to, null, null, 1, 2).getBody();
+        assertEquals(1, second.content().size());
+
+        // "idman merkezi" finds "İdman Mərkəzi"; the tier filter keeps only gold.
+        var byName = (az.fitnest.catalog.dto.response.GymPaymentReportPage)
+                controller.getGymPaymentsReport(from, to, "idman merkezi", null, 0, 20).getBody();
+        assertEquals(List.of("İdman Mərkəzi"), byName.content().stream().map(GymPaymentReportItem::gymName).toList());
+        var gold = (az.fitnest.catalog.dto.response.GymPaymentReportPage)
+                controller.getGymPaymentsReport(from, to, null, "gold", 0, 20).getBody();
+        assertEquals(List.of("Gold Gym"), gold.content().stream().map(GymPaymentReportItem::gymName).toList());
+        assertEquals(40.0, gold.totalAmount(), 0.001);
+    }
+
     @Test
     void gymPayments_usesEntryPriceTierNotMemberPackage() {
         // Platinum member visited bronze-priced gym (3.50) — badge must be Bronze.
@@ -75,7 +129,7 @@ class GymReportControllerGymPaymentsTest {
                 PackageNameInfo.newBuilder().setPackageId(1204L).setName("Platinum").build()
         ));
 
-        ResponseEntity<List<GymPaymentReportItem>> res = controller.getGymPaymentsReport(
+        ResponseEntity<List<GymPaymentReportItem>> res = report(
                 LocalDateTime.of(2026, 11, 1, 0, 0),
                 LocalDateTime.of(2026, 11, 28, 23, 59));
 
@@ -108,7 +162,7 @@ class GymReportControllerGymPaymentsTest {
 
         when(gymRepository.findWithListDetailsByIdIn(anyList())).thenReturn(List.of(gym));
 
-        ResponseEntity<List<GymPaymentReportItem>> res = controller.getGymPaymentsReport(
+        ResponseEntity<List<GymPaymentReportItem>> res = report(
                 LocalDateTime.of(2026, 11, 1, 0, 0),
                 LocalDateTime.of(2026, 11, 28, 23, 59));
 
@@ -156,7 +210,7 @@ class GymReportControllerGymPaymentsTest {
                 PackageNameInfo.newBuilder().setPackageId(4L).setName("Platinum").build()
         ));
 
-        ResponseEntity<List<GymPaymentReportItem>> res = controller.getGymPaymentsReport(
+        ResponseEntity<List<GymPaymentReportItem>> res = report(
                 LocalDateTime.of(2026, 11, 1, 0, 0),
                 LocalDateTime.of(2026, 11, 28, 23, 59));
 
