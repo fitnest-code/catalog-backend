@@ -64,6 +64,7 @@ public class GymAdminController {
     private final GymReadService gymReadService;
     private final az.fitnest.catalog.service.GymEntranceService gymEntranceService;
     private final az.fitnest.catalog.service.admin.GymImagesService gymImagesService;
+    private final az.fitnest.catalog.service.admin.PartnerGymsService partnerGymsService;
 
     @Operation(summary = "Yeni idman zalı yaradın", description = "Sistemə yeni idman zalı əlavə edir. ADMIN rolu tələb olunur.")
     @PreAuthorize("hasRole('ADMIN')")
@@ -713,6 +714,13 @@ public class GymAdminController {
     @GetMapping("/v1/admin/gyms/{id}/admins")
     public ResponseEntity<List<az.fitnest.catalog.dto.response.GymAdminResponse>> getGymAdmins(@PathVariable("id") Long gymId) {
         return ResponseEntity.ok(gymReadService.getGymAdmins(gymId));
+    }
+
+    @Operation(summary = "Partnyorun zallarını alın", description = "İstifadəçinin admini olduğu zalları və hər zaldakı rolunu (Super admin / Admin) gətirir. ADMIN rolu tələb olunur.")
+    @PreAuthorize("hasRole('ADMIN')")
+    @GetMapping("/v1/admin/gyms/admins/by-user/{userId}")
+    public ResponseEntity<List<az.fitnest.catalog.dto.response.PartnerGymResponse>> getPartnerGyms(@PathVariable("userId") Long userId) {
+        return ResponseEntity.ok(partnerGymsService.gymsOf(userId));
     }
 
     @Operation(summary = "İdman zalına yeni admin əlavə edin", description = "İdman zalına yeni admin əlavə edir. ADMIN rolu tələb olunur.")
