@@ -33,6 +33,7 @@ public class Room {
     private Category category;
 
     @OneToMany(mappedBy = "room", cascade = CascadeType.ALL, orphanRemoval = true)
+    @org.hibernate.annotations.BatchSize(size = 20)
     @Builder.Default
     @ToString.Exclude
     @EqualsAndHashCode.Exclude

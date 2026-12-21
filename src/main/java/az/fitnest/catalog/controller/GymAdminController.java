@@ -63,6 +63,7 @@ public class GymAdminController {
     private final GymTrainerService gymTrainerService;
     private final GymReadService gymReadService;
     private final az.fitnest.catalog.service.GymEntranceService gymEntranceService;
+    private final az.fitnest.catalog.service.admin.GymImagesService gymImagesService;
 
     @Operation(summary = "Yeni idman zalı yaradın", description = "Sistemə yeni idman zalı əlavə edir. ADMIN rolu tələb olunur.")
     @PreAuthorize("hasRole('ADMIN')")
@@ -854,6 +855,29 @@ public class GymAdminController {
             @RequestParam(value = "roomPhotos", required = false) List<MultipartFile> roomPhotos) {
         gymWriteService.createGymStep5V2(id, coverPhoto, categoryCovers, categoryCoverCategoryIds, roomNames, roomCategoryIds, roomPhotos);
         return ResponseEntity.ok().build();
+    }
+
+    @Operation(summary = "İdman zalının şəkillərini yeniləyin",
+            description = "Şəkillər tabının bütün dəyişiklikləri bir sorğuda, istənilən statusda: kateqoriya örtükləri "
+                    + "(categoryCovers + categoryCoverCategoryIds; coverCategoryId olanı zalın öz örtüyü də olur), yeni şəkillər "
+                    + "(roomNames + roomCategoryIds + roomPhotos), silinənlər (removedRoomIds) və ad dəyişənlər "
+                    + "(renamedRoomIds + renamedRoomNames). Ya hamısı, ya heç biri. ADMIN rolu tələb olunur.")
+    @PreAuthorize("hasRole('ADMIN')")
+    @PostMapping(value = "/v2/admin/gyms/{id}/images", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<Void> updateGymImages(
+            @PathVariable Long id,
+            @RequestParam(value = "categoryCovers", required = false) List<MultipartFile> categoryCovers,
+            @RequestParam(value = "categoryCoverCategoryIds", required = false) List<Long> categoryCoverCategoryIds,
+            @RequestParam(value = "coverCategoryId", required = false) Long coverCategoryId,
+            @RequestParam(value = "roomNames", required = false) List<String> roomNames,
+            @RequestParam(value = "roomCategoryIds", required = false) List<Long> roomCategoryIds,
+            @RequestParam(value = "roomPhotos", required = false) List<MultipartFile> roomPhotos,
+            @RequestParam(value = "removedRoomIds", required = false) List<Long> removedRoomIds,
+            @RequestParam(value = "renamedRoomIds", required = false) List<Long> renamedRoomIds,
+            @RequestParam(value = "renamedRoomNames", required = false) List<String> renamedRoomNames) {
+        gymImagesService.update(id, az.fitnest.catalog.dto.request.GymImagesUpdate.of(categoryCovers, categoryCoverCategoryIds,
+                coverCategoryId, roomNames, roomCategoryIds, roomPhotos, removedRoomIds, renamedRoomIds, renamedRoomNames));
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "Validate Step 5 (V2)")
