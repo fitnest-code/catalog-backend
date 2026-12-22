@@ -17,6 +17,7 @@ public class UserEventListener {
     private final SavedGymRepository savedGymRepository;
     private final SavedStoreRepository savedStoreRepository;
     private final ReservationRepository reservationRepository;
+    private final ReservationAuditLogRepository reservationAuditLogRepository;
     private final GymEntranceHistoryRepository gymEntranceHistoryRepository;
     private final ReviewRepository reviewRepository;
     private final GymAdminRepository gymAdminRepository;
@@ -37,6 +38,7 @@ public class UserEventListener {
                 try {
                     savedGymRepository.deleteByUserId(userId);
                     savedStoreRepository.deleteByUserId(userId);
+                    reservationAuditLogRepository.deleteByUserId(userId);
                     reservationRepository.deleteByUserId(userId);
                     gymEntranceHistoryRepository.deleteByUserId(userId);
                     reviewRepository.deleteByUserId(userId);
