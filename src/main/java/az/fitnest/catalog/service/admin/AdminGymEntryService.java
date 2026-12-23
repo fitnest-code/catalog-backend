@@ -224,7 +224,7 @@ public class AdminGymEntryService {
     private Query rowsQuery(Filter f, String sort, String limitClause) {
         Query q = entityManager.createNativeQuery("""
                 SELECT h.id, h.user_id, h.scan_date, CASE WHEN %s THEN 'SUCCESSFUL' ELSE 'UNSUCCESSFUL' END,
-                       h.reason, COALESCE(h.amount, 0), c.name, COUNT(*) OVER ()
+                       h.reason, COALESCE(h.amount, 0), c.name, COUNT(*) OVER (), h.payment_type
                 %s
                 ORDER BY %s, h.id DESC
                 """.formatted(SUCCESS, FROM.formatted(String.join(" AND ", f.where())), orderBy(sort)) + limitClause);
@@ -250,7 +250,8 @@ public class AdminGymEntryService {
             if (name == null || name.isEmpty()) name = "İstifadəçi #" + userId;
             return new GymEntryRow(((Number) r[0]).longValue(), userId, name,
                     u == null ? null : blankToNull(u.getMobile()), u == null ? null : blankToNull(u.getProfileImageUrl()),
-                    SqlValues.dateTime(r[2]).toString(), (String) r[3], (String) r[4], ((Number) r[5]).doubleValue(), (String) r[6]);
+                    SqlValues.dateTime(r[2]).toString(), (String) r[3], (String) r[4], ((Number) r[5]).doubleValue(), (String) r[6],
+                    (String) r[8]);
         }).toList();
     }
 

@@ -38,6 +38,10 @@ public class GymEntranceHistory extends BaseAuditableEntity {
     @Column(name = "amount")
     private Double amount;
 
+    /** How the gym is paid: SINGLE, HOME (primary gym, per entry) or MONTHLY (primary gym, 13+ entries); null = old row. */
+    @Column(name = "payment_type", length = 16)
+    private String paymentType;
+
     @Column(name = "package_id")
     private Long packageId;
 
