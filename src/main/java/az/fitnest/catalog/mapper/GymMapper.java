@@ -197,7 +197,10 @@ public final class GymMapper {
         if (workHours == null || workHours.isEmpty()) return java.util.Collections.emptyList();
 
         List<GymWorkHour> sorted = workHours.stream()
-                .sorted(java.util.Comparator.comparingInt(wh -> wh.getPeriod().ordinal()))
+                // Two shifts on one day: the earlier one first, not in the order of the set.
+                .sorted(java.util.Comparator.comparingInt((GymWorkHour wh) -> wh.getPeriod().ordinal())
+                        .thenComparing(GymWorkHour::getFromTime,
+                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
                 .toList();
 
         List<GymWorkHourResponse> grouped = new java.util.ArrayList<>();

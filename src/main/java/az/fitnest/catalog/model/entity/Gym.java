@@ -153,8 +153,16 @@ public class Gym
     @ToString.Exclude
     private Set<Category> subCategories = new java.util.HashSet<>();
 
+    /** One fixed choice: "the first of the set" changed with the way the gym was loaded. */
+    private static Category newest(Set<Category> categories) {
+        return categories == null ? null : categories.stream()
+                .max(java.util.Comparator.comparing(Category::getId,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .orElse(null);
+    }
+
     public Category getCategory() {
-        return mainCategories != null && !mainCategories.isEmpty() ? mainCategories.iterator().next() : null;
+        return newest(mainCategories);
     }
 
     public void setCategory(Category category) {
@@ -168,7 +176,7 @@ public class Gym
     }
 
     public Category getSubCategory() {
-        return subCategories != null && !subCategories.isEmpty() ? subCategories.iterator().next() : null;
+        return newest(subCategories);
     }
 
     public void setSubCategory(Category subCategory) {
