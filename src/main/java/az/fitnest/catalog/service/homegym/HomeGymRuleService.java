@@ -441,11 +441,11 @@ public class HomeGymRuleService {
     /**
      * A single entry costs the gym's lowest package, whatever the subscriber's own one is. The package name and
      * monthly price stay the subscriber's: home-gym settlement reads them. A time slot with its own price package,
-     * and gyms with subcategories, keep their price.
+     * and gyms that keep each package's own price, are unchanged.
      */
     private PriceSnapshot entryPrice(Gym gym, PackageContext context, Long explicitPricePackageId, LocalDate date) {
         PriceSnapshot own = priceFor(gym, resolveEntryPricePackageId(gym, context, explicitPricePackageId), date);
-        if (explicitPricePackageId != null || context == null || CategoryEntryPriceResolver.hasSubcategories(gym)) {
+        if (explicitPricePackageId != null || context == null || CategoryEntryPriceResolver.keepsOwnPackagePrice(gym)) {
             return own;
         }
         return candidateEntryPackageIds(gym).stream()
