@@ -53,4 +53,15 @@ public interface GymImageRepository
 
     @org.springframework.data.jpa.repository.Query("SELECT gi.url FROM GymImage gi")
     List<String> findAllUrls();
+
+    /** The first room photo of each gym, for list cards; gyms without a room photo are left out. */
+    @org.springframework.data.jpa.repository.Query(value = """
+            SELECT DISTINCT ON (r.gym_id) r.gym_id AS "gymId", i.picture_url AS "url"
+            FROM gym_rooms r
+            JOIN room_images i ON i.room_id = r.id
+            WHERE r.gym_id IN (:gymIds)
+            ORDER BY r.gym_id, r.id, i.id
+            """, nativeQuery = true)
+    List<az.fitnest.catalog.repository.projection.GymPhotoProjection> findFirstRoomPhotos(
+            @org.springframework.data.repository.query.Param("gymIds") java.util.Collection<Long> gymIds);
 }

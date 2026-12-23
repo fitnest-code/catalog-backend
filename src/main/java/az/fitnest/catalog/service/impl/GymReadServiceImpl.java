@@ -524,8 +524,9 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         final Map<Long, List<az.fitnest.catalog.model.entity.GymWorkHour>> finalWorkHoursMap = globalWorkHoursMap;
 
         Map<String, String> translationLookup = fetchTranslationsInBulk(gymPage.getContent(), userLanguage);
-        Map<Long, java.util.Set<Long>> offeredByGym = membershipPolicyV4Service.offeredPackageIdsByGym(
-                gymPage.getContent().stream().map(Gym::getId).toList());
+        List<Long> pageGymIds = gymPage.getContent().stream().map(Gym::getId).toList();
+        Map<Long, java.util.Set<Long>> offeredByGym = membershipPolicyV4Service.offeredPackageIdsByGym(pageGymIds);
+        Map<Long, List<String>> photoIds = interiorPhotoIds(pageGymIds);
 
         List<GymMainPageResponse> items = gymPage.getContent().stream()
                 .map(gym -> mapToGymMainPageDto(
@@ -538,7 +539,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                         finalWorkHoursMap,
                         translationLookup,
                         userLanguage,
-                        offeredByGym
+                        offeredByGym,
+                        photoIds.get(gym.getId())
                 ))
                 .collect(Collectors.toList());
 
@@ -722,6 +724,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         Map<String, String> translationLookup = fetchTranslationsInBulk(pageGyms, userLanguage);
         Map<Long, java.util.Set<Long>> offeredByGym =
                 membershipPolicyV4Service.offeredPackageIdsByGym(pageGymIds);
+        Map<Long, List<String>> photoIds = interiorPhotoIds(pageGymIds);
 
         List<GymMainPageResponse> pageItems = pageGyms.stream()
                 .map(g -> mapToGymMainPageDto(
@@ -734,7 +737,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                         manualWorkHoursMap,
                         translationLookup,
                         userLanguage,
-                        offeredByGym
+                        offeredByGym,
+                        photoIds.get(g.getId())
                 ))
                 .collect(Collectors.toList());
 
@@ -744,6 +748,21 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .page(page)
                 .pageSize(pageSize)
                 .build();
+    }
+
+    /** Room photo file id per gym, one query for the whole page. */
+    private Map<Long, List<String>> interiorPhotoIds(List<Long> gymIds) {
+        if (gymIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, List<String>> ids = new java.util.HashMap<>();
+        gymImageRepository.findFirstRoomPhotos(gymIds).forEach(photo -> {
+            String fileId = photo.getUrl().substring(photo.getUrl().lastIndexOf('/') + 1);
+            if (fileId.matches("\\d+")) {
+                ids.put(photo.getGymId(), List.of(fileId));
+            }
+        });
+        return ids;
     }
 
     private GymMainPageResponse mapToGymMainPageDto(
@@ -756,7 +775,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             Map<Long, List<az.fitnest.catalog.model.entity.GymWorkHour>> workHoursMap,
             Map<String, String> translationLookup,
             String userLanguage,
-            Map<Long, java.util.Set<Long>> offeredByGym) {
+            Map<Long, java.util.Set<Long>> offeredByGym,
+            List<String> imageIds) {
 
         double stars = gym.getRating() != null ? gym.getRating() : 0.0;
         boolean isNew = gym.getCreatedDate() != null
@@ -845,6 +865,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .category(category)
                 .supportedSubscriptions(supportedSubscriptions)
                 .workHoursText(workHoursText) // Sizin tələb etdiyiniz yeni sahə
+                .imageIds(imageIds)
                 .build();
     }
 
@@ -2305,8 +2326,9 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
 
         Map<Long, az.fitnest.order.grpc.PackageNameInfo> packageMap = knownPackages4;
         Map<String, String> translationLookup = fetchTranslationsInBulk(gyms, userLanguage);
-        Map<Long, java.util.Set<Long>> offeredByGym = membershipPolicyV4Service.offeredPackageIdsByGym(
-                gyms.stream().map(Gym::getId).toList());
+        List<Long> pageGymIds = gyms.stream().map(Gym::getId).toList();
+        Map<Long, java.util.Set<Long>> offeredByGym = membershipPolicyV4Service.offeredPackageIdsByGym(pageGymIds);
+        Map<Long, List<String>> photoIds = interiorPhotoIds(pageGymIds);
 
         return gyms.stream()
                 .map(gym -> mapToGymMainPageDtoV2(
@@ -2319,7 +2341,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                         workHoursMap,
                         translationLookup,
                         userLanguage,
-                        offeredByGym
+                        offeredByGym,
+                        photoIds.get(gym.getId())
                 ))
                 .collect(Collectors.toList());
     }
@@ -2510,6 +2533,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .supportedSubscriptions(source.supportedSubscriptions())
                 .workHoursText(source.workHoursText())
                 .homeGym(homeGym)
+                .imageIds(source.imageIds())
                 .build();
     }
 
@@ -2583,7 +2607,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             Map<Long, List<az.fitnest.catalog.model.entity.GymWorkHour>> workHoursMap,
             Map<String, String> translationLookup,
             String userLanguage,
-            Map<Long, java.util.Set<Long>> offeredByGym) {
+            Map<Long, java.util.Set<Long>> offeredByGym,
+            List<String> imageIds) {
 
         double stars = gym.getRating() != null ? gym.getRating() : 0.0;
         boolean isNew = gym.getCreatedDate() != null
@@ -2692,6 +2717,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .categories(categoryDtos)
                 .supportedSubscriptions(supportedSubscriptions)
                 .workHoursText(workHoursText)
+                .imageIds(imageIds)
                 .build();
     }
 

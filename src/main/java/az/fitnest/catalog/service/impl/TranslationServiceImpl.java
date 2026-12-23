@@ -42,6 +42,8 @@ public class TranslationServiceImpl implements TranslationService {
     // adds EN/RU must not stick forever after they save.
     @org.springframework.cache.annotation.Cacheable(value = "translations",
             key = "(#entityType == null ? '' : #entityType.toUpperCase()) + '_' + #entityId + '_' + #fieldName + '_' + (#languageCode == null ? '' : #languageCode.toUpperCase())",
+            // Azerbaijani is never translated, so do not ask Redis about it for every word on the page.
+            condition = "#languageCode != null && !#languageCode.equalsIgnoreCase('AZ')",
             unless = "#result == null")
     public String getTranslatedValue(String entityType, String entityId, String fieldName, String languageCode) {
         if (languageCode == null || languageCode.equalsIgnoreCase("AZ")) {

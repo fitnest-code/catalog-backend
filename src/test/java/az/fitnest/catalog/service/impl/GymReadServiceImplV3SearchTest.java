@@ -13,6 +13,7 @@ import az.fitnest.catalog.dto.response.GymListResponseV3;
 import az.fitnest.catalog.model.entity.Address;
 import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.model.entity.SavedGym;
+import az.fitnest.catalog.repository.GymImageRepository;
 import az.fitnest.catalog.repository.GymMembershipPolicyV4Repository;
 import az.fitnest.catalog.repository.GymPackagePriceRepository;
 import az.fitnest.catalog.repository.GymRepository;
@@ -20,6 +21,7 @@ import az.fitnest.catalog.repository.GymTimeSlotRuleRepository;
 import az.fitnest.catalog.repository.ReviewRepository;
 import az.fitnest.catalog.repository.SavedGymRepository;
 import az.fitnest.catalog.repository.TrainerRepository;
+import az.fitnest.catalog.repository.projection.GymPhotoProjection;
 import az.fitnest.catalog.service.GymMembershipPolicyV4Service;
 import az.fitnest.catalog.service.PackageDirectory;
 import az.fitnest.catalog.service.homegym.HomeGymRuleService;
@@ -41,6 +43,7 @@ class GymReadServiceImplV3SearchTest {
     private GymRepository gymRepository;
     private SavedGymRepository savedGymRepository;
     private OrderServiceGrpcClient order;
+    private final GymImageRepository gymImageRepository = mock(GymImageRepository.class);
     private GymReadServiceImpl service;
 
     @BeforeEach
@@ -129,6 +132,33 @@ class GymReadServiceImplV3SearchTest {
         verify(gymRepository).findWithListDetailsByIdIn(List.of(87L));
     }
 
+    @Test
+    void listCardCarriesTheRoomPhotoSoTheAppDoesNotAskPerGym() {
+        Gym gym = Gym.builder().name("Isbo").address(Address.builder().addressText("Bakı").build()).build();
+        gym.setId(87L);
+        SavedGym saved = new SavedGym();
+        saved.setGym(gym);
+        when(savedGymRepository.findByUserIdWithGym(1L)).thenReturn(List.of(saved));
+        when(gymRepository.findWithSubscriptionsByIdIn(List.of(87L))).thenReturn(List.of(gym));
+        when(gymRepository.findWithListDetailsByIdIn(List.of(87L))).thenReturn(List.of(gym));
+        when(gymImageRepository.findFirstRoomPhotos(List.of(87L))).thenReturn(List.of(new GymPhotoProjection() {
+            @Override
+            public Long getGymId() {
+                return 87L;
+            }
+
+            @Override
+            public String getUrl() {
+                return "/api/v1/media/stream/1878059779";
+            }
+        }));
+
+        GymListResponseV3 res = service.getGymsV3(
+                1L, null, "SAVED", null, null, 1, 10, null, null, "DESC", false, null, null);
+
+        assertEquals(List.of("1878059779"), res.items().get(0).imageIds());
+    }
+
     private GymReadServiceImpl newService(HomeGymRuleService rules) throws Exception {
         Constructor<?> ctor = GymReadServiceImpl.class.getDeclaredConstructors()[0];
         Object[] args = new Object[ctor.getParameterCount()];
@@ -145,6 +175,7 @@ class GymReadServiceImplV3SearchTest {
                 args[i] = reviews;
             } else if (t == GymRepository.class) args[i] = gymRepository;
             else if (t == SavedGymRepository.class) args[i] = savedGymRepository;
+            else if (t == GymImageRepository.class) args[i] = gymImageRepository;
             else if (t == OrderServiceGrpcClient.class) args[i] = order;
             else if (t == HomeGymRuleService.class) args[i] = rules;
             else if (t == PackageDirectory.class) args[i] = new PackageDirectory(order);

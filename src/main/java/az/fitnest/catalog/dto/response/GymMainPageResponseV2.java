@@ -18,5 +18,7 @@ public record GymMainPageResponseV2(
         boolean isSaved,
         List<CategoryResponse> categories,
         List<GymPlanItemResponseV2> supportedSubscriptions,
-        String workHoursText
+        String workHoursText,
+        // File ids of interior photos (at most one): iOS shows it instead of asking /gyms/{id}/images per card.
+        List<String> imageIds
 ) {}

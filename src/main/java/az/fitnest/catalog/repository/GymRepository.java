@@ -65,8 +65,59 @@ public interface GymRepository
     public List<az.fitnest.catalog.model.entity.GymWorkHour> findGeneralWorkHoursByGymId(
             @org.springframework.data.repository.query.Param("gymId") Long gymId);
 
-    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"address", "mainCategories", "subCategories", "subscriptions", "subscriptions.supportedServices", "rooms", "rooms.images", "rooms.category", "descriptions", "generalWorkHours", "workHoursWoman", "workHoursMan", "restDays"})
-    public Optional<Gym> findWithDetailsById(Long id);
+    /**
+     * The full gym, one short query per group of lists. Joining all lists in a single query multiplied
+     * their rows: one gym with 15 services, 9 photos and two hour tables came back as 119,070 rows (4 s).
+     */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    default Optional<Gym> findWithDetailsById(Long id) {
+        Optional<Gym> found = findAboutDetailById(id);
+        found.ifPresent(gym -> {
+            findWithRoomsByIdIn(List.of(id));
+            org.hibernate.Hibernate.initialize(gym.getDescriptions());
+        });
+        return found;
+    }
+
+    /** What the About tab needs: like {@link #findWithDetailsById} without rooms and descriptions. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    default Optional<Gym> findAboutDetailById(Long id) {
+        Optional<Gym> found = findWithListDetailsByIdIn(List.of(id)).stream().findFirst();
+        found.ifPresent(gym -> {
+            org.hibernate.Hibernate.initialize(gym.getWorkHoursWoman());
+            org.hibernate.Hibernate.initialize(gym.getWorkHoursMan());
+            org.hibernate.Hibernate.initialize(gym.getRestDays());
+        });
+        return found;
+    }
+
+    /** Gyms with what a list card shows. The later queries fill the same gym objects. */
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    default List<Gym> findWithListDetailsByIdIn(List<Long> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        List<Gym> gyms = findWithServicesByIdIn(ids);
+        findWithCategoriesByIdIn(ids);
+        findWithGeneralWorkHoursByIdIn(ids);
+        return gyms;
+    }
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"subscriptions", "subscriptions.supportedServices"})
+    @Query("SELECT g FROM Gym g WHERE g.id IN :ids")
+    List<Gym> findWithServicesByIdIn(@Param("ids") List<Long> ids);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"mainCategories", "subCategories"})
+    @Query("SELECT g FROM Gym g WHERE g.id IN :ids")
+    List<Gym> findWithCategoriesByIdIn(@Param("ids") List<Long> ids);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"generalWorkHours"})
+    @Query("SELECT g FROM Gym g WHERE g.id IN :ids")
+    List<Gym> findWithGeneralWorkHoursByIdIn(@Param("ids") List<Long> ids);
+
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"rooms", "rooms.images", "rooms.category"})
+    @Query("SELECT g FROM Gym g WHERE g.id IN :ids")
+    List<Gym> findWithRoomsByIdIn(@Param("ids") List<Long> ids);
 
     /** Access-hours only needs work hours + rest days — avoid the full admin/detail graph. */
     @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"generalWorkHours", "restDays"})
@@ -74,19 +125,6 @@ public interface GymRepository
     Optional<Gym> findAccessHoursById(@org.springframework.data.repository.query.Param("id") Long id);
 
     long countByStatus(GymStatus status);
-
-    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {
-            "address",
-            "mainCategories",
-            "subCategories",
-            "subscriptions",
-            "subscriptions.supportedServices",
-            "generalWorkHours",
-            "workHoursWoman",
-            "workHoursMan",
-            "restDays"
-    })
-    Optional<Gym> findAboutDetailById(Long id);
 
     @org.springframework.data.jpa.repository.Query("SELECT g FROM Gym g WHERE (LOWER(g.name) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR LOWER(g.description) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')) OR LOWER(g.address.addressText) LIKE LOWER(CONCAT('%', CAST(:q AS string), '%')))")
     public org.springframework.data.domain.Page<Gym> findByNameOrDescriptionContainingIgnoreCase(
@@ -244,9 +282,6 @@ public interface GymRepository
             @org.springframework.data.repository.query.Param("userLat") Double userLat,
             @org.springframework.data.repository.query.Param("userLng") Double userLng,
             org.springframework.data.domain.Pageable pageable);
-
-    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = {"mainCategories", "subCategories", "subscriptions", "subscriptions.supportedServices", "generalWorkHours"})
-    public List<Gym> findWithListDetailsByIdIn(List<Long> ids);
 
     /**
      * Lightweight hydrate for pre-purchase home-gym rule evaluation: only subscriptions
