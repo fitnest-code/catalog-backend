@@ -63,6 +63,17 @@ public class CategoryEntryPriceResolver {
         return ids;
     }
 
+    /**
+     * Qala Fitness Gəncə (men, women): Gold also covers the pool, so its entry keeps Gold's price.
+     * shortcut: fixed gym ids, make it a gym setting when more gyms need it.
+     */
+    private static final Set<Long> OWN_PACKAGE_PRICE_GYMS = Set.of(200L, 201L);
+
+    /** False when a single entry costs the gym's lowest package. */
+    public static boolean keepsOwnPackagePrice(Gym gym) {
+        return hasSubcategories(gym) || (gym.getId() != null && OWN_PACKAGE_PRICE_GYMS.contains(gym.getId()));
+    }
+
     public static boolean hasSubcategories(Gym gym) {
         return Boolean.TRUE.equals(gym.getHasSubcategories()) || !subCategoryIds(gym).isEmpty();
     }

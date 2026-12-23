@@ -457,7 +457,7 @@ public class GymMembershipPolicyV4Service {
   /** Same rule as the QR scan (HomeGymRuleService.entryPrice): a single entry costs the gym's lowest package. */
   private static BigDecimal lowestEntryPrice(
       GymMembershipPolicyV4 policy, PackageRule member, PackageRule base, Gym gym) {
-    if (CategoryEntryPriceResolver.hasSubcategories(gym)) return base.entryPrice();
+    if (CategoryEntryPriceResolver.keepsOwnPackagePrice(gym)) return base.entryPrice();
     return policy.packages().stream()
         .filter(r -> r.included() && r.tier().ordinal() <= member.tier().ordinal())
         .filter(r -> r.entryPrice() != null && r.entryPrice().signum() > 0)

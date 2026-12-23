@@ -440,6 +440,26 @@ class HomeGymRuleServiceTest {
     }
 
     @Test
+    void qalaKeepsTheSubscribersOwnPrice() {
+        Gym gym = gymWithSeveralPackages(true);
+        when(packagePriceRepository
+                .findFirstByGymIdAndPackageIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
+                        any(), eq(BRONZE), any(LocalDate.class)))
+                .thenReturn(Optional.of(price(200L, BRONZE, 4.0, 0.0, true)));
+        when(packagePriceRepository
+                .findFirstByGymIdAndPackageIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
+                        any(), eq(GOLD), any(LocalDate.class)))
+                .thenReturn(Optional.of(price(200L, GOLD, 10.0, 80.0, true)));
+        when(packagePriceRepository.findByGymIdOrderByEffectiveFromDescPackageIdAsc(any())).thenReturn(List.of(
+                price(200L, BRONZE, 4.0, 0.0, true), price(200L, GOLD, 10.0, 80.0, true)));
+        gym.setId(202L);
+        assertEquals(4.0, service.resolveForCheckIn(gym, service.packageContext(GOLD), NOW).singlePrice());
+        gym.setId(200L);
+        assertEquals(10.0, service.resolveForCheckIn(gym, service.packageContext(GOLD), NOW).singlePrice());
+        assertEquals(4.0, service.resolveForCheckIn(gym, service.packageContext(BRONZE), NOW).singlePrice());
+    }
+
+    @Test
     void timeSlotWithItsOwnPricePackageKeepsThatPrice() {
         Gym gym = gymWithSeveralPackages(true);
         when(timeSlotRuleRepository.findEffectiveRules(GYM_ID, TODAY)).thenReturn(List.of(
