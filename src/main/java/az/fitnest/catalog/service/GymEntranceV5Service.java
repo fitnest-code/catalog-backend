@@ -20,7 +20,6 @@ import az.fitnest.catalog.util.UserContext;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,7 +32,6 @@ import org.springframework.web.server.ResponseStatusException;
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class GymEntranceV5Service {
 
     private static final int CATEGORY_CHANGE_SECONDS = 7;
@@ -64,7 +62,8 @@ public class GymEntranceV5Service {
         }
         String lang = UserContext.getUserLanguage();
         Long userId = UserContext.extractUserId(principal);
-        var access = offerings.categoryAccess(gym, base.allowed() ? activePackageId(userId) : null);
+        // Null when unknown: the picker then shows no package hint, and the scan itself decides.
+        var access = offerings.categoryAccess(gym, base.packageId());
         Long lastCategoryId = historyRepository
                 .findFirstByUserIdAndGymIdAndStatusInAndCategoryIdIsNotNullOrderByScanDateDesc(
                         userId, gymId, List.of("ELIGIBLE", "Uğurlu"))
@@ -77,17 +76,6 @@ public class GymEntranceV5Service {
         return new GymEntranceEligibilityResponseV5(
                 base.allowed(), base.reason(), base.reasonCode(), gym.getName(),
                 GymCategoryOfferingsService.categorySelectionRequired(gym), chips);
-    }
-
-    /** Null when unknown: the picker then shows no package hint, and the scan itself decides. */
-    private Long activePackageId(Long userId) {
-        try {
-            long packageId = orderServiceGrpcClient.getActiveSubscription(userId).getPackageId();
-            return packageId > 0 ? packageId : null;
-        } catch (Exception e) {
-            log.warn("Package unavailable for the category picker, userId={}: {}", userId, e.getMessage());
-            return null;
-        }
     }
 
     // Not @Transactional: the delegate owns the scan transaction; validation reads use their own short reads.

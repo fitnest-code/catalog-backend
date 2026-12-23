@@ -22,7 +22,7 @@ public class GymDetailV5Service {
     public GymDetailResponseV5 getGymDetail(Long userId, Long gymId) {
         var gym = gymRepository.findWithDetailsById(gymId)
                 .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
-        var detail = gymReadService.getGymDetailV4(userId, gymId);
+        var detail = gymReadService.getGymDetailV4(userId, gym);
         return new GymDetailResponseV5(
                 detail,
                 GymCategoryOfferingsService.hasSubcategories(gym),

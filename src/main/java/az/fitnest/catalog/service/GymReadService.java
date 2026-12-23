@@ -47,6 +47,9 @@ public interface GymReadService {
                                 int page, int pageSize, Double userLat, Double userLng, String sortDir,
                                 Boolean homeEligible, Long packageId, String tier);
     GymDetailResponseV4 getGymDetailV4(Long userId, Long gymId);
+
+    /** For callers that already loaded the gym with its details. */
+    GymDetailResponseV4 getGymDetailV4(Long userId, az.fitnest.catalog.model.entity.Gym gym);
     SearchCategoriesResponse getSearchCategoriesV2();
 
     PaginatedResponse<LessonHourResponse> getGymLessonHoursArchiveAdmin(Long gymId, int page, int pageSize);

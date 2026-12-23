@@ -57,8 +57,6 @@ class GymEntranceV5ServiceTest {
         var crossfit = category(GYM_SUB, "Crossfit");
         crossfit.setIconUrl("/api/v1/media/stream/9");
         Gym gym = gym(List.of(category(GYM_MAIN, "Fitness")), List.of(crossfit), true);
-        when(orderClient.getActiveSubscription(1L)).thenReturn(
-                az.fitnest.order.grpc.ActiveSubscriptionResponse.newBuilder().setPackageId(3L).build());
         when(offerings.categoryAccess(gym, 3L)).thenReturn(java.util.Map.of(
                 GYM_MAIN, new GymCategoryOfferingsService.Access(true, "Bronze"),
                 GYM_SUB, new GymCategoryOfferingsService.Access(false, "Platinum")));
@@ -66,7 +64,7 @@ class GymEntranceV5ServiceTest {
                 1L, GYM_ID, List.of("ELIGIBLE", "Uğurlu")))
                 .thenReturn(Optional.of(GymEntranceHistory.builder().categoryId(GYM_MAIN).build()));
         when(classic.checkGymEntranceEligibility(org.mockito.ArgumentMatchers.any()))
-                .thenReturn(GymEntranceEligibilityResponse.builder().allowed(true).build());
+                .thenReturn(GymEntranceEligibilityResponse.builder().allowed(true).packageId(3L).build());
         when(gymRepository.findWithDetailsById(GYM_ID)).thenReturn(Optional.of(gym));
 
         var response = service.checkEligibility(1L, new GymEntranceEligibilityRequestV5(GYM_ID, null));
@@ -85,6 +83,8 @@ class GymEntranceV5ServiceTest {
         assertFalse(response.categories().get(1).included());
         assertEquals("Platinum", response.categories().get(1).minPackageName());
         assertFalse(response.categories().get(1).lastSelected());
+        // The eligibility check already asked order; the picker must not ask again.
+        org.mockito.Mockito.verifyNoInteractions(orderClient);
     }
 
     @Test
@@ -103,6 +103,7 @@ class GymEntranceV5ServiceTest {
         org.junit.jupiter.api.Assertions.assertNull(response.categories().get(0).included());
         // v1 returns the base record directly: its JSON must not change.
         assertFalse(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(base).contains("reasonCode"));
+        assertFalse(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(base).contains("packageId"));
     }
 
     @Test

@@ -648,6 +648,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
             return GymEntranceEligibilityResponse.builder()
                     .allowed(true)
                     .status("ELIGIBLE")
+                    .packageId(subResp.getPackageId() > 0 ? subResp.getPackageId() : null)
                     .build();
         } catch (Exception e) {
             return GymEntranceEligibilityResponse.builder()

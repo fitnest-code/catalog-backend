@@ -19,5 +19,8 @@ public record GymEntranceEligibilityResponse(
     String reason,
     /** Stable code behind the localized reason; exposed by v5 only, the v1 contract stays as is. */
     @JsonIgnore
-    String reasonCode
+    String reasonCode,
+    /** Active package from the same order answer, so v5 does not ask order twice. */
+    @JsonIgnore
+    Long packageId
 ) {}

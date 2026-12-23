@@ -1896,8 +1896,13 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     @Override
     @Transactional(readOnly = true)
     public GymDetailResponseV4 getGymDetailV4(Long userId, Long gymId) {
-        Gym gym = gymRepository.findWithDetailsById(gymId)
-                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found"));
+        return getGymDetailV4(userId, gymRepository.findWithDetailsById(gymId)
+                .orElseThrow(() -> new ResourceNotFoundException("GYM_NOT_FOUND", "error.gym_not_found")));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public GymDetailResponseV4 getGymDetailV4(Long userId, Gym gym) {
         GymDetailResponseV2 detail = buildGymDetailV2(userId, gym);
         az.fitnest.catalog.service.homegym.HomeGymRuleService.HomeGymInfo info =
                 homeGymRuleService.homeGymInfo(gym);
