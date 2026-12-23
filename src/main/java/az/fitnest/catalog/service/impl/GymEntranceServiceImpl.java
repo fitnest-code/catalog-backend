@@ -532,7 +532,7 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .packageName(packageName)
                 .build();
         // A repeated scan shows the first entry, so also its zone and not the one picked now.
-        return new CategoryScanOutcome(scanResponse, amount, firstEntry != null ? firstEntry.getCategoryId() : categoryId);
+        return new CategoryScanOutcome(scanResponse, firstEntry != null ? firstEntry.getCategoryId() : categoryId);
     }
 
     private String emptyToNull(String value) {

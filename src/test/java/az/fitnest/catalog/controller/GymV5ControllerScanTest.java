@@ -64,7 +64,7 @@ class GymV5ControllerScanTest {
 
     private void givenResult(boolean allowed, String decision, String reason) {
         var result = GymEntranceScanResponse.builder().isAllowed(allowed).decision(decision).reason(reason).build();
-        org.mockito.Mockito.doReturn(new GymEntranceService.CategoryScanOutcome(result, 7.0, 42L)).when(classic)
+        org.mockito.Mockito.doReturn(new GymEntranceService.CategoryScanOutcome(result, 42L)).when(classic)
                 .scanGymQrEntrance(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 

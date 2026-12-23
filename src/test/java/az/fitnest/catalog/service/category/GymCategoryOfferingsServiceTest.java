@@ -62,7 +62,7 @@ class GymCategoryOfferingsServiceTest {
         supportedServices = mock(SupportedServiceRepository.class);
         homeGymRuleService = mock(HomeGymRuleService.class);
         translationService = mock(TranslationService.class);
-        service = new GymCategoryOfferingsService(gymPrices, categoryPrices, categoryWorkHours, categoryServices,
+        service = new GymCategoryOfferingsService(categoryPrices, categoryWorkHours, categoryServices,
                 supportedServices, homeGymRuleService, translationService,
                 new CategoryEntryPriceResolver(categoryPrices, gymPrices, homeGymRuleService));
 
@@ -133,42 +133,14 @@ class GymCategoryOfferingsServiceTest {
     // ------------------------------------------------------------------
 
     @Test
-    void mainUsesGymPackagePriceAndSubUsesCategoryPackagePrice() {
+    void offeringsDoNotReadOrExposeWhatWePayTheGym() throws Exception {
         Gym gym = gym(List.of(category(GYM_MAIN, "Fitness")), List.of(category(GYM_SUB, "Crossfit")), true);
-        when(gymPrices.findLatestByGymIdIn(eq(List.of(GYM_ID)), any())).thenReturn(List.of(
-                GymPackagePrice.builder().packageId(BRONZE).included(true)
-                        .singlePrice(10.0).unlimitedPrice(80.0).effectiveFrom(EPOCH).build()));
-        when(categoryPrices.findLatestByGymAndCategories(eq(GYM_ID), anyCollection(), any())).thenReturn(List.of(
-                GymCategoryPackagePrice.builder().gym(gym).categoryId(GYM_SUB).packageId(BRONZE)
-                        .singlePrice(18.0).unlimitedPrice(140.0).effectiveFrom(EPOCH).build()));
 
         List<GymCategoryOfferingV5> result = service.buildOfferings(gym, null);
 
-        assertEquals(2, result.size());
-        GymCategoryOfferingV5 main = result.get(0);
-        GymCategoryOfferingV5 sub = result.get(1);
-        assertEquals("MAIN", main.role());
-        assertEquals(GYM_MAIN, main.categoryId());
-        assertEquals(10.0, main.packagePrices().get(0).singlePrice());
-        assertEquals(80.0, main.packagePrices().get(0).monthlyPrice());
-        assertEquals("Bronze", main.packagePrices().get(0).packageName());
-
-        assertEquals("SUB", sub.role());
-        assertEquals(18.0, sub.packagePrices().get(0).singlePrice());
-        assertEquals(140.0, sub.packagePrices().get(0).monthlyPrice());
-    }
-
-    @Test
-    void subWithoutPriceRowGetsEmptyPriceListInsteadOfMainPrices() {
-        Gym gym = gym(List.of(category(GYM_MAIN, "Fitness")), List.of(category(GYM_SUB, "Crossfit")), true);
-        when(gymPrices.findLatestByGymIdIn(any(), any())).thenReturn(List.of(
-                GymPackagePrice.builder().packageId(BRONZE).included(true)
-                        .singlePrice(10.0).unlimitedPrice(80.0).effectiveFrom(EPOCH).build()));
-
-        List<GymCategoryOfferingV5> result = service.buildOfferings(gym, null);
-
-        assertEquals(1, result.get(0).packagePrices().size());
-        assertTrue(result.get(1).packagePrices().isEmpty());
+        assertEquals(List.of("MAIN", "SUB"), result.stream().map(GymCategoryOfferingV5::role).toList());
+        assertFalse(new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(result).toLowerCase().contains("price"));
+        org.mockito.Mockito.verifyNoInteractions(gymPrices, categoryPrices);
     }
 
     @Test

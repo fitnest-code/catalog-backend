@@ -94,7 +94,6 @@ public class GymEntranceV5Service {
         boolean entered = outcome.response() != null && outcome.response().isAllowed();
         return new GymEntranceScanResponseV5(
                 outcome.response(), outcome.categoryId(), categoryName(gym, outcome.categoryId()),
-                entered ? outcome.amount() : null,
                 entered && canChangeCategory(gym, request, outcome.response()) ? CATEGORY_CHANGE_SECONDS : null,
                 errorOf(outcome.response()));
     }
@@ -163,7 +162,7 @@ public class GymEntranceV5Service {
         entry.setCategoryId(categoryId);
         entry.setAmount(amount);
         historyRepository.save(entry);
-        return new GymEntranceScanResponseV5(null, categoryId, categoryName(gym, categoryId), amount, null, null);
+        return new GymEntranceScanResponseV5(null, categoryId, categoryName(gym, categoryId), null, null);
     }
 
     /** Null when the user entered, must confirm, or re-scanned (the app shows the first entry for that). */

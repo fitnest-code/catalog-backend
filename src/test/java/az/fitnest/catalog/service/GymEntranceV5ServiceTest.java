@@ -113,7 +113,7 @@ class GymEntranceV5ServiceTest {
 
         var response = service.changeCategory(1L, 55L, GYM_MAIN);
 
-        assertEquals(5.0, response.entryPrice());
+        assertEquals(GYM_MAIN, response.categoryId());
         assertEquals(GYM_MAIN, entry.getCategoryId());
         assertEquals(5.0, entry.getAmount());
     }
@@ -145,7 +145,7 @@ class GymEntranceV5ServiceTest {
     private Integer scanSeconds(String entryType, Long homeGymId, String confirmation) {
         var result = az.fitnest.catalog.dto.response.GymEntranceScanResponse.builder().isAllowed(true)
                 .decision("ENTERED_STANDARD").visitId(55L).entryType(entryType).homeGymId(homeGymId).build();
-        org.mockito.Mockito.doReturn(new GymEntranceService.CategoryScanOutcome(result, 8.0, GYM_SUB)).when(classic)
+        org.mockito.Mockito.doReturn(new GymEntranceService.CategoryScanOutcome(result, GYM_SUB)).when(classic)
                 .scanGymQrEntrance(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),

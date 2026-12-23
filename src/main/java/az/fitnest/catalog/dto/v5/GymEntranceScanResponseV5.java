@@ -7,7 +7,6 @@ public record GymEntranceScanResponseV5(
         GymEntranceScanResponse result,
         Long categoryId,
         String categoryName,
-        Double entryPrice,
         /** How long to offer "change zone" after this entry; absent when it cannot be changed. */
         @JsonInclude(JsonInclude.Include.NON_NULL) Integer categoryChangeSeconds,
         /** Set on every refusal, so the app can show one universal error sheet. */
@@ -21,6 +20,6 @@ public record GymEntranceScanResponseV5(
 
     /** Refusal raised before the scan produced a result. */
     public static GymEntranceScanResponseV5 rejected(String reason) {
-        return new GymEntranceScanResponseV5(null, null, null, null, null, EntryError.rejected(reason));
+        return new GymEntranceScanResponseV5(null, null, null, null, EntryError.rejected(reason));
     }
 }

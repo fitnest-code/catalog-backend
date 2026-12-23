@@ -23,8 +23,8 @@ public interface GymEntranceService {
                                           String userAgent, String confirmation, String confirmationToken,
                                           String qrScanId, Long categoryId);
 
-    /** Classic response plus the amount persisted on gym_entrance_history (v5 needs it for entryPrice). */
-    record CategoryScanOutcome(GymEntranceScanResponse response, Double amount, Long categoryId) {}
+    /** Classic response plus the category recorded on the entry. */
+    record CategoryScanOutcome(GymEntranceScanResponse response, Long categoryId) {}
 
     List<GymEntranceHistoryAdminResponse> getGymEntranceHistory(Long gymId);
     

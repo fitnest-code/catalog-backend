@@ -14,13 +14,9 @@ public record GymCategoryOfferingV5(
         String coverImageUrl,
         List<String> imageUrls,
         List<ServiceItem> services,
-        List<WorkHourItem> workHours,
-        List<PackagePriceItem> packagePrices) {
+        List<WorkHourItem> workHours) {
 
     public record ServiceItem(Long id, String name, String iconUrl) {}
 
     public record WorkHourItem(String period, String from, String to) {}
-
-    public record PackagePriceItem(
-            Long packageId, String packageName, Double singlePrice, Double monthlyPrice) {}
 }

@@ -1,7 +1,6 @@
 package az.fitnest.catalog.service.category;
 
 import az.fitnest.catalog.dto.v5.GymCategoryOfferingV5;
-import az.fitnest.catalog.dto.v5.GymCategoryOfferingV5.PackagePriceItem;
 import az.fitnest.catalog.dto.v5.GymCategoryOfferingV5.ServiceItem;
 import az.fitnest.catalog.dto.v5.GymCategoryOfferingV5.WorkHourItem;
 import az.fitnest.catalog.model.entity.Category;
@@ -9,7 +8,6 @@ import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.model.entity.GymCategoryServiceLink;
 import az.fitnest.catalog.model.entity.GymCategoryWorkHour;
 import az.fitnest.catalog.model.entity.GymDescription;
-import az.fitnest.catalog.model.entity.GymPackagePrice;
 import az.fitnest.catalog.model.entity.GymSubscription;
 import az.fitnest.catalog.model.entity.GymWorkHour;
 import az.fitnest.catalog.model.entity.Room;
@@ -18,7 +16,6 @@ import az.fitnest.catalog.model.entity.SupportedService;
 import az.fitnest.catalog.repository.GymCategoryPackagePriceRepository;
 import az.fitnest.catalog.repository.GymCategoryServiceLinkRepository;
 import az.fitnest.catalog.repository.GymCategoryWorkHourRepository;
-import az.fitnest.catalog.repository.GymPackagePriceRepository;
 import az.fitnest.catalog.repository.SupportedServiceRepository;
 import az.fitnest.catalog.service.TranslationService;
 import az.fitnest.catalog.service.homegym.HomeGymRuleService;
@@ -50,7 +47,6 @@ public class GymCategoryOfferingsService {
     public static final String ROLE_SUB = "SUB";
     private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
 
-    private final GymPackagePriceRepository gymPrices;
     private final GymCategoryPackagePriceRepository categoryPrices;
     private final GymCategoryWorkHourRepository categoryWorkHours;
     private final GymCategoryServiceLinkRepository categoryServices;
@@ -139,7 +135,6 @@ public class GymCategoryOfferingsService {
             return List.of();
         }
         Long gymId = gym.getId();
-        LocalDate today = LocalDate.now(BAKU);
         List<Long> categoryIds = cats.stream().map(e -> e.getKey().getId()).toList();
 
         // One query per table for the whole gym instead of N per category.
@@ -156,33 +151,12 @@ public class GymCategoryOfferingsService {
                         .collect(Collectors.toSet()))
                 .stream()
                 .collect(Collectors.toMap(SupportedService::getId, s -> s));
-        Map<Long, List<az.fitnest.catalog.model.entity.GymCategoryPackagePrice>> subPricesByCat = categoryPrices
-                .findLatestByGymAndCategories(gymId, categoryIds, today).stream()
-                .collect(Collectors.groupingBy(p -> p.getCategoryId()));
-        List<GymPackagePrice> mainPrices = gymPrices.findLatestByGymIdIn(List.of(gymId), today).stream()
-                .filter(p -> !Boolean.FALSE.equals(p.getIncluded()))
-                .toList();
 
         List<GymCategoryOfferingV5> result = new ArrayList<>();
         for (Map.Entry<Category, String> entry : cats) {
             Category c = entry.getKey();
             String role = entry.getValue();
             GymDescription desc = findDescription(gym, c.getId());
-
-            List<PackagePriceItem> prices;
-            if (ROLE_MAIN.equals(role)) {
-                prices = mainPrices.stream()
-                        .map(p -> new PackagePriceItem(p.getPackageId(), packageName(p.getPackageId()),
-                                p.getSinglePrice(), p.getUnlimitedPrice()))
-                        .sorted(Comparator.comparing(PackagePriceItem::packageId))
-                        .toList();
-            } else {
-                prices = subPricesByCat.getOrDefault(c.getId(), List.of()).stream()
-                        .map(p -> new PackagePriceItem(p.getPackageId(), packageName(p.getPackageId()),
-                                p.getSinglePrice(), p.getUnlimitedPrice()))
-                        .sorted(Comparator.comparing(PackagePriceItem::packageId))
-                        .toList();
-            }
 
             result.add(new GymCategoryOfferingV5(
                     c.getId(),
@@ -194,8 +168,7 @@ public class GymCategoryOfferingsService {
                     desc != null && desc.getCoverImageUrl() != null ? desc.getCoverImageUrl() : c.getPhotoUrl(),
                     roomImageUrls(gym, c.getId()),
                     services(gym, role, linksByCat.get(c.getId()), servicesById, lang),
-                    workHours(gym, hoursByCat.get(c.getId())),
-                    prices));
+                    workHours(gym, hoursByCat.get(c.getId()))));
         }
         return result;
     }
@@ -224,15 +197,6 @@ public class GymCategoryOfferingsService {
             return main;
         }
         return gym.getDescription();
-    }
-
-    private String packageName(Long packageId) {
-        try {
-            return homeGymRuleService.packageContext(packageId).name();
-        } catch (Exception e) {
-            // Package names come from order-backend over gRPC; never fail gym detail because of it.
-            return null;
-        }
     }
 
     private static GymDescription findDescription(Gym gym, Long categoryId) {
