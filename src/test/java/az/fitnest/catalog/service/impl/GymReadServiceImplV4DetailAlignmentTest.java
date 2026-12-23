@@ -204,7 +204,6 @@ class GymReadServiceImplV4DetailAlignmentTest {
     GymDetailResponseV4 detail = service.getGymDetailV4(null, 14L);
 
     assertEquals(Set.of(String.valueOf(BRONZE), String.valueOf(GOLD)), planIds(detail));
-    assertEquals(10.0, plan(detail, GOLD).dailyPrice());
   }
 
   @Test
@@ -315,7 +314,7 @@ class GymReadServiceImplV4DetailAlignmentTest {
   }
 
   @Test
-  void platinumPackageIdAndPriceComeFromPolicyWhenAvailable() {
+  void platinumPackageIdComesFromPolicyWhenAvailable() {
     when(policyService.find(14L))
         .thenReturn(Optional.of(
             new GymMembershipPolicyV4(
@@ -330,9 +329,22 @@ class GymReadServiceImplV4DetailAlignmentTest {
 
     GymDetailResponseV4 detail = service.getGymDetailV4(null, 14L);
 
-    GymPlanItemResponseV2 platinum = plan(detail, PLATINUM);
-    assertEquals(9.5, platinum.dailyPrice());
+    assertEquals(Set.of(String.valueOf(GOLD), String.valueOf(PLATINUM)), planIds(detail));
     assertEquals(2, detail.supportedSubscriptions().size());
+  }
+
+  /** dailyPrice was what we pay the gym per entry; no customer plan type may carry an amount again. */
+  @Test
+  void customerPlanTypesCarryNoAmount() {
+    for (Class<?> type :
+        List.of(
+            GymPlanItemResponseV2.class,
+            az.fitnest.catalog.dto.response.GymPlanItemResponse.class,
+            az.fitnest.catalog.dto.response.GymStartingPriceResponse.class)) {
+      for (var field : type.getRecordComponents()) {
+        assertTrue(!field.getName().toLowerCase().contains("price"), type + "." + field.getName());
+      }
+    }
   }
 
   @Test

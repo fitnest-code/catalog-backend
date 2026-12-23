@@ -84,7 +84,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
     // Used only by getGymDetailV4 to resolve packageIds / prices for home-eligible tiers that have no
     // legacy gym_subscriptions row (see alignSupportedSubscriptions).
     private final az.fitnest.catalog.service.GymMembershipPolicyV4Service membershipPolicyV4Service;
-    private final az.fitnest.catalog.repository.GymPackagePriceRepository gymPackagePriceRepository;
 
     @org.springframework.beans.factory.annotation.Autowired
     @org.springframework.context.annotation.Lazy
@@ -347,7 +346,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                             return GymPlanItemResponse.builder()
                                     .plan_id(planId)
                                     .packageName(packageName)
-                                    .dailyPrice(sub.getDailyPrice())
                                     .benefits(benefitsList)
                                     .build();
                         })
@@ -819,7 +817,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                         return GymPlanItemResponse.builder()
                                 .plan_id(planId)
                                 .packageName(packageName)
-                                .dailyPrice(sub.getDailyPrice())
                                 .benefits(benefitsList)
                                 .build();
                     })
@@ -1840,7 +1837,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                                     .plan_id(planId)
                                     .packageName(packageName)
                                     .categoryId(sub.getCategory() != null ? sub.getCategory().getId() : null)
-                                    .dailyPrice(sub.getDailyPrice())
                                     .benefits(benefitsList)
                                     .build();
                         })
@@ -2042,7 +2038,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                     .plan_id(planId)
                     .packageName(name)
                     .categoryId(lower != null ? lower.categoryId() : null)
-                    .dailyPrice(resolveSyntheticDailyPrice(gym, packageId, tier, policy))
                     .benefits(benefits)
                     .build());
         }
@@ -2084,7 +2079,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                     .plan_id(item.plan_id())
                     .packageName(item.packageName())
                     .categoryId(item.categoryId())
-                    .dailyPrice(item.dailyPrice())
                     .benefits(fromPolicy)
                     .build());
         }
@@ -2175,40 +2169,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             }
         }
         return null;
-    }
-
-    private Double resolveSyntheticDailyPrice(Gym gym, Long packageId,
-            az.fitnest.catalog.dto.v4.GymMembershipPolicyV4.Tier tier,
-            az.fitnest.catalog.dto.v4.GymMembershipPolicyV4 policy) {
-        if (gym.getSubscriptions() != null) {
-            for (GymSubscription sub : gym.getSubscriptions()) {
-                if (sub != null && packageId.equals(sub.getPackageId()) && sub.getDailyPrice() != null) {
-                    return sub.getDailyPrice();
-                }
-            }
-        }
-        try {
-            var price = gymPackagePriceRepository
-                    .findFirstByGymIdAndPackageIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
-                            gym.getId(), packageId, java.time.LocalDate.now(
-                                    az.fitnest.catalog.service.homegym.HomeGymRuleService.BAKU))
-                    .orElse(null);
-            if (price != null && price.getSinglePrice() != null) {
-                return price.getSinglePrice();
-            }
-        } catch (Exception e) {
-            log.warn("Could not read gym_package_price for gym {} package {}: {}",
-                    gym.getId(), packageId, e.toString());
-        }
-        if (policy != null && policy.packages() != null) {
-            for (var rule : policy.packages()) {
-                if (rule.tier() == tier && rule.entryPrice() != null) {
-                    return rule.entryPrice().doubleValue();
-                }
-            }
-        }
-        // Never null: the app decodes dailyPrice as a number.
-        return 0.0;
     }
 
     private HomeGymInfoResponse toHomeGymInfoResponse(
@@ -2700,7 +2660,6 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                                 .plan_id(planId)
                                 .packageName(packageName)
                                 .categoryId(sub.getCategory() != null ? sub.getCategory().getId() : null)
-                                .dailyPrice(sub.getDailyPrice())
                                 .benefits(benefitsList)
                                 .build();
                     })

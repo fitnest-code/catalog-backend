@@ -5,7 +5,6 @@ import lombok.Builder;
 @Builder
 public record GymStartingPriceResponse(
         String planId,
-        String packageName,
-        Double dailyPrice
+        String packageName
 ) {
 }

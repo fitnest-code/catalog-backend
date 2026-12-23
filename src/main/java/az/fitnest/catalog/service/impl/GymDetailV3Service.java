@@ -141,7 +141,6 @@ public class GymDetailV3Service {
                 .startingFrom(startingSubscription == null ? null : GymStartingPriceResponse.builder()
                         .planId(startingSubscription.getPackageId().toString())
                         .packageName(cleanPackageName(startingPackage != null ? startingPackage.getName() : null))
-                        .dailyPrice(startingSubscription.getDailyPrice())
                         .build())
                 .amenities(mapAmenities(startingSubscription, translations))
                 .build();

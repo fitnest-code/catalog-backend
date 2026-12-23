@@ -8,6 +8,5 @@ public record GymPlanItemResponseV2(
     String plan_id,
     String packageName,
     Long categoryId,
-    Double dailyPrice,
     List<GymPlanBenefitResponse> benefits
 ) {}

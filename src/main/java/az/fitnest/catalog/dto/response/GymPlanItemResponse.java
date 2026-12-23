@@ -7,6 +7,5 @@ import java.util.List;
 public record GymPlanItemResponse(
     String plan_id,
     String packageName,
-    Double dailyPrice,
     List<GymPlanBenefitResponse> benefits
 ) {}
