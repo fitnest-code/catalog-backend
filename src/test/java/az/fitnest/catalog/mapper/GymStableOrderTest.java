@@ -15,12 +15,18 @@ import org.junit.jupiter.api.Test;
 class GymStableOrderTest {
 
     @Test
-    void shiftsOfOneDayAreSortedByStartTime() {
-        GymWorkHour evening = new GymWorkHour(GymWorkHourPeriod.values()[0], LocalTime.of(20, 0), LocalTime.of(22, 0));
-        GymWorkHour morning = new GymWorkHour(GymWorkHourPeriod.values()[0], LocalTime.of(7, 0), LocalTime.of(9, 0));
+    void twoShiftsADayStayGroupedByShiftInAnyLoadingOrder() {
+        List<GymWorkHour> hours = new java.util.ArrayList<>();
+        for (int day = 0; day < 5; day++) {
+            hours.add(new GymWorkHour(GymWorkHourPeriod.values()[day], LocalTime.of(20, 0), LocalTime.of(22, 0)));
+            hours.add(new GymWorkHour(GymWorkHourPeriod.values()[day], LocalTime.of(7, 0), LocalTime.of(9, 0)));
+        }
+        var expected = GymMapper.toGroupedWorkHourDtos(hours, "AZ");
+        java.util.Collections.reverse(hours);
 
-        assertEquals(GymMapper.toGroupedWorkHourDtos(List.of(morning, evening), "AZ"),
-                GymMapper.toGroupedWorkHourDtos(List.of(evening, morning), "AZ"));
+        assertEquals(expected, GymMapper.toGroupedWorkHourDtos(hours, "AZ"));
+        assertEquals(List.of(LocalTime.of(7, 0), LocalTime.of(20, 0)),
+                expected.stream().map(row -> row.from()).toList());
     }
 
     @Test

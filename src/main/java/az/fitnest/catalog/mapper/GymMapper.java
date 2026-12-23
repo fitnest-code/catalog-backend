@@ -196,14 +196,16 @@ public final class GymMapper {
     public static List<GymWorkHourResponse> toGroupedWorkHourDtos(java.util.Collection<GymWorkHour> workHours, String lang) {
         if (workHours == null || workHours.isEmpty()) return java.util.Collections.emptyList();
 
+        java.util.Comparator<java.time.LocalTime> nullsLast =
+                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder());
         List<GymWorkHour> sorted = workHours.stream()
-                // Two shifts on one day: the earlier one first, not in the order of the set.
-                .sorted(java.util.Comparator.comparingInt((GymWorkHour wh) -> wh.getPeriod().ordinal())
-                        .thenComparing(GymWorkHour::getFromTime,
-                                java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())))
+                // By shift, then by day: a second shift on the same day must not break "Monday – Friday" apart.
+                .sorted(java.util.Comparator.comparing(GymWorkHour::getFromTime, nullsLast)
+                        .thenComparing(GymWorkHour::getToTime, nullsLast)
+                        .thenComparing(wh -> wh.getPeriod().ordinal()))
                 .toList();
 
-        List<GymWorkHourResponse> grouped = new java.util.ArrayList<>();
+        java.util.Map<Integer, List<GymWorkHourResponse>> groupedByFirstDay = new java.util.TreeMap<>();
         int i = 0;
         while (i < sorted.size()) {
             GymWorkHour start = sorted.get(i);
@@ -222,7 +224,8 @@ public final class GymMapper {
                 periodStr = getLocalizedDay(start.getPeriod(), lang);
             }
 
-            grouped.add(GymWorkHourResponse.builder()
+            groupedByFirstDay.computeIfAbsent(start.getPeriod().ordinal(), day -> new java.util.ArrayList<>())
+                    .add(GymWorkHourResponse.builder()
                     .period(periodStr)
                     .from(start.getFromTime())
                     .to(start.getToTime())
@@ -230,7 +233,7 @@ public final class GymMapper {
             i = j;
         }
 
-        return grouped;
+        return groupedByFirstDay.values().stream().flatMap(List::stream).toList();
     }
 
     public static GymWorkHourResponse toWorkHourDto(GymWorkHour wh, String lang) {
