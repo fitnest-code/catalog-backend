@@ -63,6 +63,10 @@ public class CategoryEntryPriceResolver {
         return ids;
     }
 
+    public static boolean hasSubcategories(Gym gym) {
+        return Boolean.TRUE.equals(gym.getHasSubcategories()) || !subCategoryIds(gym).isEmpty();
+    }
+
     public void requireOwnedCategory(Gym gym, Long categoryId) {
         if (categoryId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CATEGORY_ID_REQUIRED");
@@ -80,9 +84,8 @@ public class CategoryEntryPriceResolver {
         Objects.requireNonNull(packageId, "packageId");
         LocalDate today = LocalDate.now(BAKU);
         Set<Long> subs = subCategoryIds(gym);
-        boolean hasSubs = !subs.isEmpty() || Boolean.TRUE.equals(gym.getHasSubcategories());
 
-        if (hasSubs) {
+        if (hasSubcategories(gym)) {
             requireOwnedCategory(gym, categoryId);
         } else if (categoryId != null) {
             requireOwnedCategory(gym, categoryId);

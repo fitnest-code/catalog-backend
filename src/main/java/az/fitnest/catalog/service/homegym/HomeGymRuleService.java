@@ -4,6 +4,7 @@ import az.fitnest.catalog.dto.v4.GymMembershipPolicyV4;
 import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.model.entity.GymMembershipPolicyV4Entity;
 import az.fitnest.catalog.model.entity.GymPackagePrice;
+import az.fitnest.catalog.service.category.CategoryEntryPriceResolver;
 import az.fitnest.catalog.model.entity.GymSubscription;
 import az.fitnest.catalog.model.entity.GymTimeSlotRule;
 import az.fitnest.catalog.repository.GymMembershipPolicyV4Repository;
@@ -405,8 +406,7 @@ public class HomeGymRuleService {
         if (rules.isEmpty()) {
             // Higher-tier subscribers may enter a lower-tier home gym; price from the gym's
             // offered package, not a V4 stub row for the subscriber's unused tier (Shark/Silver→0).
-            Long pricePackageId = resolveEntryPricePackageId(gym, context, null);
-            PriceSnapshot price = priceFor(gym, pricePackageId, today);
+            PriceSnapshot price = entryPrice(gym, context, null, today);
             return new CheckInResolution(true, null, null, price.pricePackageName(),
                     price.singlePrice(), price.unlimitedPrice(), null);
         }
@@ -433,10 +433,29 @@ public class HomeGymRuleService {
         }
 
         GymTimeSlotRule rule = allowed.get(0);
-        Long pricePackageId = resolveEntryPricePackageId(gym, context, rule.getPricePackageId());
-        PriceSnapshot price = priceFor(gym, pricePackageId, today);
+        PriceSnapshot price = entryPrice(gym, context, rule.getPricePackageId(), today);
         return new CheckInResolution(true, null, rule.getId(), price.pricePackageName(),
                 price.singlePrice(), price.unlimitedPrice(), availableHours);
+    }
+
+    /**
+     * A single entry costs the gym's lowest package, whatever the subscriber's own one is. The package name and
+     * monthly price stay the subscriber's: home-gym settlement reads them. A time slot with its own price package,
+     * and gyms with subcategories, keep their price.
+     */
+    private PriceSnapshot entryPrice(Gym gym, PackageContext context, Long explicitPricePackageId, LocalDate date) {
+        PriceSnapshot own = priceFor(gym, resolveEntryPricePackageId(gym, context, explicitPricePackageId), date);
+        if (explicitPricePackageId != null || context == null || CategoryEntryPriceResolver.hasSubcategories(gym)) {
+            return own;
+        }
+        return candidateEntryPackageIds(gym).stream()
+                .filter(id -> context.eligiblePackageIds().contains(id) && hasUsableEntryPrice(gym, id))
+                .sorted(Comparator.comparingInt(id -> packageContext(id).rank()))
+                .map(id -> priceFor(gym, id, date).singlePrice())
+                .filter(single -> single > 0)
+                .findFirst()
+                .map(single -> new PriceSnapshot(own.pricePackageName(), single, own.unlimitedPrice()))
+                .orElse(own);
     }
 
     /**

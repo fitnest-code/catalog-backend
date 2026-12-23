@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -402,6 +403,60 @@ class HomeGymRuleServiceTest {
         assertEquals(8.0, resolution.singlePrice());
         assertEquals(80.0, resolution.unlimitedPrice());
         assertEquals("Silver", resolution.pricePackageName());
+    }
+
+    /** Bronze 4/50 (switched off unless asked), Silver 6/60, Gold 10/100. */
+    private Gym gymWithSeveralPackages(boolean bronzeOn) {
+        when(timeSlotRuleRepository.findEffectiveRules(GYM_ID, TODAY)).thenReturn(List.of());
+        Map<Long, GymPackagePrice> rows = Map.of(
+                BRONZE, bronzeOn ? price(GYM_ID, BRONZE, 4.0, 50.0, true) : stubPrice(GYM_ID, BRONZE, 4.0),
+                SILVER, price(GYM_ID, SILVER, 6.0, 60.0, true),
+                GOLD, price(GYM_ID, GOLD, 10.0, 100.0, true));
+        when(packagePriceRepository.findByGymIdOrderByEffectiveFromDescPackageIdAsc(GYM_ID))
+                .thenReturn(List.copyOf(rows.values()));
+        rows.forEach((id, row) -> when(packagePriceRepository
+                .findFirstByGymIdAndPackageIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
+                        eq(GYM_ID), eq(id), any(LocalDate.class))).thenReturn(Optional.of(row)));
+        return gym(GYM_ID, true, GOLD);
+    }
+
+    @Test
+    void singleEntryCostsTheLowestActivePackageWhileTheMonthlyPriceStaysTheSubscribers() {
+        var gold = service.resolveForCheckIn(gymWithSeveralPackages(false), service.packageContext(GOLD), NOW);
+        assertEquals(6.0, gold.singlePrice());
+        assertEquals(100.0, gold.unlimitedPrice());
+        assertEquals("Gold", gold.pricePackageName());
+
+        var withBronze = service.resolveForCheckIn(gymWithSeveralPackages(true), service.packageContext(GOLD), NOW);
+        assertEquals(4.0, withBronze.singlePrice());
+    }
+
+    @Test
+    void gymWithSubcategoriesKeepsTheSubscribersOwnPrice() {
+        Gym gym = gymWithSeveralPackages(true);
+        gym.setHasSubcategories(true);
+
+        assertEquals(10.0, service.resolveForCheckIn(gym, service.packageContext(GOLD), NOW).singlePrice());
+    }
+
+    @Test
+    void timeSlotWithItsOwnPricePackageKeepsThatPrice() {
+        Gym gym = gymWithSeveralPackages(true);
+        when(timeSlotRuleRepository.findEffectiveRules(GYM_ID, TODAY)).thenReturn(List.of(
+                rule(1L, "MONDAY", LocalTime.of(9, 0), LocalTime.of(18, 0), Set.of(GOLD), GOLD)));
+
+        assertEquals(10.0, service.resolveForCheckIn(gym, service.packageContext(GOLD), NOW).singlePrice());
+    }
+
+    @Test
+    void lowestPackageWithoutAPriceIsSkippedSoTheEntryIsNeverFree() {
+        Gym gym = gymWithSeveralPackages(true);
+        when(packagePriceRepository
+                .findFirstByGymIdAndPackageIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
+                        eq(GYM_ID), eq(BRONZE), any(LocalDate.class)))
+                .thenReturn(Optional.of(price(GYM_ID, BRONZE, 0.0, 0.0, true)));
+
+        assertEquals(6.0, service.resolveForCheckIn(gym, service.packageContext(GOLD), NOW).singlePrice());
     }
 
     @Test

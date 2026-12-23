@@ -364,6 +364,18 @@ class GymMembershipPolicyV4ServiceTest {
     assertEquals(new BigDecimal("4.00"), service.quote(10L, 3L, before).entryPrice());
     assertEquals(new BigDecimal("6.00"), service.quote(10L, 3L, after).entryPrice());
     assertEquals(1, service.quote(10L, 1L, before).accessWindows().size());
+
+    // Time limits off: a single entry costs the lowest package, the monthly price stays the member's own.
+    row.setPayload(
+        new com.fasterxml.jackson.databind.ObjectMapper()
+            .findAndRegisterModules()
+            .writeValueAsString(new GymMembershipPolicyV4(0, false, memberPackages, List.of())));
+    var silver = service.quote(10L, 2L, before);
+    assertEquals(new BigDecimal("4.00"), silver.entryPrice());
+    assertEquals(new BigDecimal("60.00"), silver.primaryMonthlyPrice());
+    assertEquals(new BigDecimal("4.00"), silver.accessWindows().get(0).entryPrice());
+    gym.setHasSubcategories(true);
+    assertEquals(new BigDecimal("6.00"), service.quote(10L, 2L, before).entryPrice());
   }
 
   @Test

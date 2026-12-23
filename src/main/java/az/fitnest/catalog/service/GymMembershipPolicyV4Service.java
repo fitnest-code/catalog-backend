@@ -6,7 +6,9 @@ import az.fitnest.catalog.dto.v4.GymMembershipPolicyV4.*;
 import az.fitnest.catalog.model.entity.*;
 import az.fitnest.catalog.model.enums.GymStatus;
 import az.fitnest.catalog.repository.*;
+import az.fitnest.catalog.service.category.CategoryEntryPriceResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
@@ -397,6 +399,7 @@ public class GymMembershipPolicyV4Service {
                 .filter(r -> r.included() && r.tier().ordinal() <= member.tier().ordinal())
                 .min(Comparator.comparing(PackageRule::tier))
                 .orElse(null);
+    BigDecimal entryPrice = base == null ? null : lowestEntryPrice(p, member, base, gym);
     String reason = null;
     if (gym.getStatus() != GymStatus.ACTIVE) reason = "GYM_INACTIVE";
     boolean working = isWorking(gym, at.getDayOfWeek(), at.toLocalTime());
@@ -417,12 +420,14 @@ public class GymMembershipPolicyV4Service {
               .orElse(null);
       if (range == null || !tierAdmitted(range.allowedTiers(), member.tier()))
         reason = "TIME_ACCESS_DENIED";
-      else
+      else {
         base =
             p.packages().stream()
                 .filter(r -> r.tier() == range.priceTier())
                 .findFirst()
                 .orElseThrow();
+        entryPrice = base.entryPrice();
+      }
     }
     // Primary eligibility follows the member's included tier, or the inherited lower tier.
     var primary =
@@ -439,7 +444,7 @@ public class GymMembershipPolicyV4Service {
         reason == null,
         gym.getStatus() == GymStatus.ACTIVE && primary != null && primary.primaryEnabled(),
         primary == null ? null : primary.primaryDisabledAt(),
-        base == null ? null : base.entryPrice(),
+        entryPrice,
         base == null ? null : base.primaryMonthlyPrice(),
         base == null ? null : base.tier(),
         reason,
@@ -447,6 +452,18 @@ public class GymMembershipPolicyV4Service {
             .map(GymPrimaryDisableV4::getDisabledAt)
             .toList(),
         accessWindows(p, member, gym));
+  }
+
+  /** Same rule as the QR scan (HomeGymRuleService.entryPrice): a single entry costs the gym's lowest package. */
+  private static BigDecimal lowestEntryPrice(
+      GymMembershipPolicyV4 policy, PackageRule member, PackageRule base, Gym gym) {
+    if (CategoryEntryPriceResolver.hasSubcategories(gym)) return base.entryPrice();
+    return policy.packages().stream()
+        .filter(r -> r.included() && r.tier().ordinal() <= member.tier().ordinal())
+        .filter(r -> r.entryPrice() != null && r.entryPrice().signum() > 0)
+        .min(Comparator.comparing(PackageRule::tier))
+        .map(PackageRule::entryPrice)
+        .orElse(base.entryPrice());
   }
 
   private List<AccessWindow> accessWindows(
@@ -487,7 +504,7 @@ public class GymMembershipPolicyV4Service {
                     h.getFromTime(),
                     h.getToTime(),
                     base.tier(),
-                    base.entryPrice(),
+                    lowestEntryPrice(policy, member, base, gym),
                     base.primaryMonthlyPrice()))
         .toList();
   }
