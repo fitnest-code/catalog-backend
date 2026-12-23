@@ -114,47 +114,30 @@ class GymEntranceScanPayloadTest {
         assertEquals(12, response.standardVisitsLimit());
     }
 
-    private GymEntranceHistory homeScan(long homeVisits, List<GymEntranceHistory> earlier) {
+    private GymEntranceHistory homeScan(long homeVisits) {
         when(orderServiceGrpcClient.checkIn(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any(),
                 any(), any(), any(), any(), any(), any(), any(), any(),
                 org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(CheckInResponse.newBuilder().setDecision("ENTERED_HOME_UNLIMITED")
                         .setEntryType("HOME_UNLIMITED").setHomeVisitsThisPeriod(homeVisits).build());
-        when(gymEntranceHistoryRepository.findByUserIdAndGymIdAndPaymentTypeInOrderByScanDateDesc(
-                eq(7L), eq(253L), any(), eq(org.springframework.data.domain.Limit.of((int) homeVisits - 1))))
-                .thenReturn(earlier);
         service.scanGymQrEntrance(7L, "253", 40.4, 49.8, "iOS", null, null, null);
         var saved = org.mockito.ArgumentCaptor.forClass(GymEntranceHistory.class);
         org.mockito.Mockito.verify(gymEntranceHistoryRepository).save(saved.capture());
+        org.mockito.Mockito.verify(gymEntranceHistoryRepository, org.mockito.Mockito.never()).saveAll(any());
         return saved.getValue();
     }
 
-    private static List<GymEntranceHistory> entries(int n, String type) {
-        return java.util.stream.IntStream.range(0, n).mapToObj(i -> GymEntranceHistory.builder()
-                .paymentType(type).amount(5.0).build()).toList();
-    }
-
     @Test
-    void twelfthHomeEntryIsStillPaidPerEntry() {
-        var earlier = entries(11, "HOME");
-        var saved = homeScan(12, earlier);
+    void homeEntryIsLabelledPerEntryUntilTheTwelfth() {
+        var saved = homeScan(12);
         assertEquals("HOME", saved.getPaymentType());
         assertEquals(5.0, saved.getAmount());
-        assertEquals(5.0, earlier.get(0).getAmount());
     }
 
     @Test
-    void thirteenthHomeEntryTurnsTheMonthIntoOneMonthlyPrice() {
-        var earlier = entries(12, "HOME");
-        var saved = homeScan(13, earlier);
+    void homeEntryIsLabelledMonthlyFromTheThirteenthAndNoAmountChanges() {
+        var saved = homeScan(13);
         assertEquals("MONTHLY", saved.getPaymentType());
-        assertEquals(50.0, saved.getAmount() + earlier.stream().mapToDouble(GymEntranceHistory::getAmount).sum());
-    }
-
-    @Test
-    void laterHomeEntriesAddNothing() {
-        var saved = homeScan(14, entries(13, "MONTHLY"));
-        assertEquals("MONTHLY", saved.getPaymentType());
-        assertEquals(0.0, saved.getAmount());
+        assertEquals(5.0, saved.getAmount());
     }
 }

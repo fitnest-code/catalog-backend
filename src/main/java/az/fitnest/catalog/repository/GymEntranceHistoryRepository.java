@@ -95,9 +95,6 @@ public interface GymEntranceHistoryRepository extends JpaRepository<GymEntranceH
             "WHERE lower(h.status) IN ('eligible', 'uğurlu') AND h.userId IN :userIds")
     List<Object[]> findEntriesOf(@org.springframework.data.repository.query.Param("userIds") java.util.Collection<Long> userIds);
 
-    List<GymEntranceHistory> findByUserIdAndGymIdAndPaymentTypeInOrderByScanDateDesc(
-            Long userId, Long gymId, List<String> paymentTypes, org.springframework.data.domain.Limit limit);
-
     void deleteByGymIdAndPackageId(Long gymId, Long packageId);
     void deleteByGymIdAndPackageIdIsNull(Long gymId);
 

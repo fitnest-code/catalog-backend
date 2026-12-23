@@ -492,9 +492,12 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .userLongitude(GeoDistance.isValidCoordinate(lat, lng) ? lng : null)
                 .distanceMeters(scanDistanceMeters != null && Double.isFinite(scanDistanceMeters) ? scanDistanceMeters : null)
                 .build();
-        if ("HOME".equals(history.getPaymentType()) && homeVisitsThisPeriod != null) {
-            applyMonthlyPrice(history, homeVisitsThisPeriod, categoryMonthlyPrice != null ? categoryMonthlyPrice
-                    : resolution != null ? resolution.unlimitedPrice() : null);
+        Double monthlyPrice = categoryMonthlyPrice != null ? categoryMonthlyPrice
+                : resolution != null ? resolution.unlimitedPrice() : null;
+        // A label only: saved amounts are never changed. Same limit as order-backend's HomeGymSettlementService.
+        if ("HOME".equals(history.getPaymentType()) && homeVisitsThisPeriod != null
+                && homeVisitsThisPeriod >= MONTHLY_PRICE_FROM_VISIT && monthlyPrice != null && monthlyPrice > 0) {
+            history.setPaymentType("MONTHLY");
         }
         // Only a question to the user so far: declining it must leave no trace (SCRUM-237).
         if (!"HOME_GYM_CONFIRMATION_REQUIRED".equals(decision)) {
@@ -663,28 +666,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                     .reasonCode("NO_ACTIVE_SUBSCRIPTION")
                     .build();
         }
-    }
-
-    /**
-     * Same rule as order-backend's HomeGymSettlementService: from the 13th primary-gym entry of a
-     * subscription-month the gym gets one monthly price instead of the single prices. The entry that reaches
-     * 13 carries it and the others become 0, so every sum of amounts matches what the gym is paid.
-     */
-    private void applyMonthlyPrice(GymEntranceHistory entry, long homeVisits, Double monthlyPrice) {
-        if (homeVisits < MONTHLY_PRICE_FROM_VISIT || monthlyPrice == null || monthlyPrice <= 0) return;
-        List<GymEntranceHistory> earlier = gymEntranceHistoryRepository
-                .findByUserIdAndGymIdAndPaymentTypeInOrderByScanDateDesc(entry.getUserId(), entry.getGymId(),
-                        List.of("HOME", "MONTHLY"), org.springframework.data.domain.Limit.of((int) homeVisits - 1));
-        boolean alreadyCharged = earlier.stream().anyMatch(e -> "MONTHLY".equals(e.getPaymentType()));
-        if (!alreadyCharged) {
-            earlier.forEach(e -> {
-                e.setAmount(0.0);
-                e.setPaymentType("MONTHLY");
-            });
-            gymEntranceHistoryRepository.saveAll(earlier);
-        }
-        entry.setAmount(alreadyCharged ? 0.0 : monthlyPrice);
-        entry.setPaymentType("MONTHLY");
     }
 
     private String localizeEligibilityReason(String reasonCode) {
