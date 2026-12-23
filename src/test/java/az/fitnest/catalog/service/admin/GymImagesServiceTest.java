@@ -94,6 +94,13 @@ class GymImagesServiceTest {
     }
 
     @Test
+    void newPhotosWithTheSameNameAreAllSaved() {
+        service.update(10L, GymImagesUpdate.of(null, null, null, List.of("Pilates", "Pilates", "Dolab", "Pilates"),
+                List.of(1L, 1L, 1L, 1L), List.of(image(), image(), image(), image()), null, null, null));
+        assertEquals(6, gym.getRooms().size());
+    }
+
+    @Test
     void anOldCoverTheGymStillShowsIsKept() {
         // Only the pilates cover changes; the gym's own cover (the same old file) is not part of the change.
         service.update(10L, GymImagesUpdate.of(List.of(image()), List.of(1L), null,

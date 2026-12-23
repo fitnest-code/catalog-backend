@@ -8,7 +8,10 @@ import java.util.Set;
 
 @Entity
 @Table(name = "gym_rooms")
-@Data
+// No equals(): unsaved photos have no id, so comparing by name dropped every second new photo with the same name.
+@Getter
+@Setter
+@ToString
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
@@ -23,19 +26,16 @@ public class Room {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "gym_id", nullable = false)
     @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private Gym gym;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id")
     @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private Category category;
 
     @OneToMany(mappedBy = "room", cascade = CascadeType.ALL, orphanRemoval = true)
     @org.hibernate.annotations.BatchSize(size = 20)
     @Builder.Default
     @ToString.Exclude
-    @EqualsAndHashCode.Exclude
     private Set<RoomImage> images = new HashSet<>();
 }
