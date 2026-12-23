@@ -51,7 +51,6 @@ public class GymEntranceServiceImpl implements GymEntranceService {
     private final OrderServiceGrpcClient orderServiceGrpcClient;
     private final UserServiceGrpcClient userServiceGrpcClient;
     private final GymQrCodeService gymQrCodeService;
-    private static final int MONTHLY_PRICE_FROM_VISIT = 13;
     private final MessageSource messageSource;
     private final az.fitnest.catalog.service.TranslationService translationService;
     private final az.fitnest.catalog.service.homegym.HomeGymRuleService homeGymRuleService;
@@ -485,20 +484,12 @@ public class GymEntranceServiceImpl implements GymEntranceService {
                 .reason(reason)
                 .platform(platform)
                 .amount(amount)
-                .paymentType(allowed && !isTestUser ? "HOME_UNLIMITED".equals(entryType) ? "HOME" : "SINGLE" : null)
                 .packageId(packageId)
                 .categoryId(categoryId)
                 .userLatitude(GeoDistance.isValidCoordinate(lat, lng) ? lat : null)
                 .userLongitude(GeoDistance.isValidCoordinate(lat, lng) ? lng : null)
                 .distanceMeters(scanDistanceMeters != null && Double.isFinite(scanDistanceMeters) ? scanDistanceMeters : null)
                 .build();
-        Double monthlyPrice = categoryMonthlyPrice != null ? categoryMonthlyPrice
-                : resolution != null ? resolution.unlimitedPrice() : null;
-        // A label only: saved amounts are never changed. Same limit as order-backend's HomeGymSettlementService.
-        if ("HOME".equals(history.getPaymentType()) && homeVisitsThisPeriod != null
-                && homeVisitsThisPeriod >= MONTHLY_PRICE_FROM_VISIT && monthlyPrice != null && monthlyPrice > 0) {
-            history.setPaymentType("MONTHLY");
-        }
         // Only a question to the user so far: declining it must leave no trace (SCRUM-237).
         if (!"HOME_GYM_CONFIRMATION_REQUIRED".equals(decision)) {
             gymEntranceHistoryRepository.save(history);

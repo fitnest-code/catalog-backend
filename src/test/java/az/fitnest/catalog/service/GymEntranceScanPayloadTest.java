@@ -113,31 +113,4 @@ class GymEntranceScanPayloadTest {
         assertEquals(2L, response.standardVisitsUsed());
         assertEquals(12, response.standardVisitsLimit());
     }
-
-    private GymEntranceHistory homeScan(long homeVisits) {
-        when(orderServiceGrpcClient.checkIn(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), any(), any(),
-                any(), any(), any(), any(), any(), any(), any(), any(),
-                org.mockito.ArgumentMatchers.anyBoolean()))
-                .thenReturn(CheckInResponse.newBuilder().setDecision("ENTERED_HOME_UNLIMITED")
-                        .setEntryType("HOME_UNLIMITED").setHomeVisitsThisPeriod(homeVisits).build());
-        service.scanGymQrEntrance(7L, "253", 40.4, 49.8, "iOS", null, null, null);
-        var saved = org.mockito.ArgumentCaptor.forClass(GymEntranceHistory.class);
-        org.mockito.Mockito.verify(gymEntranceHistoryRepository).save(saved.capture());
-        org.mockito.Mockito.verify(gymEntranceHistoryRepository, org.mockito.Mockito.never()).saveAll(any());
-        return saved.getValue();
-    }
-
-    @Test
-    void homeEntryIsLabelledPerEntryUntilTheTwelfth() {
-        var saved = homeScan(12);
-        assertEquals("HOME", saved.getPaymentType());
-        assertEquals(5.0, saved.getAmount());
-    }
-
-    @Test
-    void homeEntryIsLabelledMonthlyFromTheThirteenthAndNoAmountChanges() {
-        var saved = homeScan(13);
-        assertEquals("MONTHLY", saved.getPaymentType());
-        assertEquals(5.0, saved.getAmount());
-    }
 }
