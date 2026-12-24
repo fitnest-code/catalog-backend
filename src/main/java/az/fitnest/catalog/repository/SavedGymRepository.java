@@ -26,6 +26,9 @@ public interface SavedGymRepository extends JpaRepository<SavedGym, Long> {
 
     boolean existsByUserIdAndGymId(Long userId, Long gymId);
 
+    @Query("SELECT s.gym.id FROM SavedGym s WHERE s.userId = :userId")
+    java.util.Set<Long> findGymIdsByUserId(@Param("userId") Long userId);
+
     @Query("SELECT s.gym.id FROM SavedGym s WHERE s.userId = :userId AND s.gym.id IN :gymIds")
     List<Long> findGymIdsByUserIdAndGymIdIn(@Param("userId") Long userId, @Param("gymIds") List<Long> gymIds);
 }

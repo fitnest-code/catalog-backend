@@ -1,6 +1,7 @@
 package az.fitnest.catalog.landing;
 
 import az.fitnest.catalog.landing.dto.LandingFilters;
+import az.fitnest.catalog.dto.response.MapPlaceResponse;
 import az.fitnest.catalog.landing.dto.LandingGymCard;
 import az.fitnest.catalog.landing.dto.LandingGymDetail;
 import az.fitnest.catalog.landing.dto.LandingLogo;
@@ -19,6 +20,7 @@ record LandingCatalog(
         Map<Long, LandingStoreCard> storesById,
         List<LandingLogo> logos,
         LandingStats stats,
+        List<MapPlaceResponse> mapPlaces,
         Set<String> mediaIds
 ) {
 

@@ -1,5 +1,10 @@
 package az.fitnest.catalog.landing;
 
+import az.fitnest.catalog.dto.response.MapPlaceResponse;
+import az.fitnest.catalog.dto.response.MapPlaceResponse.Kind;
+import az.fitnest.catalog.dto.v4.GymMembershipPolicyV4.Tier;
+import az.fitnest.catalog.service.homegym.HomeGymRuleService;
+import az.fitnest.catalog.service.homegym.HomeGymRuleService.HomeGymInfo;
 import az.fitnest.catalog.service.PackageDirectory;
 import az.fitnest.catalog.landing.LandingCatalog.Entry;
 import az.fitnest.catalog.landing.LandingCatalog.Listing;
@@ -76,6 +81,7 @@ import static az.fitnest.catalog.landing.LandingText.fold;
 class LandingCatalogLoader {
 
     static final String MEDIA_PATH = "/landing/v1/media/";
+    private static final String APP_MEDIA_PATH = "/api/v1/media/stream/";
 
     private static final int MAX_GALLERY_IMAGES = 16;
     private static final int MAX_CARD_PHOTOS = 6;
@@ -96,6 +102,7 @@ class LandingCatalogLoader {
     private final TrainerRepository trainerRepository;
     private final GymMembershipPolicyV4Service membershipPolicyService;
     private final PackageDirectory packageDirectory;
+    private final HomeGymRuleService homeGymRuleService;
 
     @Transactional(readOnly = true)
     public LandingCatalog load() {
@@ -138,7 +145,8 @@ class LandingCatalogLoader {
         Map<Long, LandingStoreCard> storesById = storeList.entries().stream().map(Entry::card)
                 .collect(Collectors.toUnmodifiableMap(LandingStoreCard::storeId, Function.identity()));
         return new LandingCatalog(Collections.unmodifiableMap(byLanguage), storeList, storesById, logos,
-                stats(tiers, stores.size(), plans), Set.copyOf(media.ids));
+                stats(tiers, stores.size(), plans), mapPlaces(gyms, byLanguage.get(LandingLanguage.AZ), storeList),
+                Set.copyOf(media.ids));
     }
 
     private Localized localize(List<Gym> gyms, Map<Long, List<String>> photos, Map<Long, List<String>> tiers,
@@ -184,7 +192,44 @@ class LandingCatalogLoader {
     }
 
     private static LandingPlace place(String id, String coverImageUrl, Double latitude, Double longitude) {
-        return latitude == null || longitude == null ? null : new LandingPlace(id, coverImageUrl, latitude, longitude);
+        // 0,0 is a form saved without a position, not a gym in the ocean.
+        return latitude == null || longitude == null || latitude == 0 && longitude == 0 ? null : new LandingPlace(id, coverImageUrl, latitude, longitude);
+    }
+
+    /** The pins of the website with what the cards of the apps show. Names and addresses of gyms have one language. */
+    private List<MapPlaceResponse> mapPlaces(List<Gym> gyms, Localized localized, Listing<LandingStoreCard> stores) {
+        Map<Long, HomeGymInfo> homeGyms = homeGymRuleService.homeGymInfoByGym(gyms);
+        Map<String, Gym> gymsById = gyms.stream().collect(Collectors.toMap(gym -> gym.getId().toString(), Function.identity()));
+        return Stream.concat(
+                localized.gyms().entries().stream().filter(entry -> entry.place() != null).map(entry -> {
+                    Gym gym = gymsById.get(entry.id());
+                    return mapPlace(entry, gym, homeGyms.get(gym.getId()));
+                }),
+                stores.entries().stream().filter(entry -> entry.place() != null).map(LandingCatalogLoader::mapPlace))
+                .toList();
+    }
+
+    static MapPlaceResponse mapPlace(Entry<LandingGymCard> entry, Gym gym, HomeGymInfo homeGym) {
+        LandingGymCard card = entry.card();
+        return new MapPlaceResponse(Kind.GYM, gym.getId(), card.name(), appImage(card.coverImageUrl()),
+                PublicLandingMedia.extractFileId(card.photoUrl()), card.location(),
+                entry.place().latitude(), entry.place().longitude(), gym.getRating(),
+                gym.getCreatedDate() != null && gym.getCreatedDate().isAfter(LocalDateTime.now().minusMonths(1)),
+                Tier.valueOf(card.minEntryMembership().toUpperCase(Locale.ROOT)),
+                homeGym == null ? null : homeGym.minTier(), null, false);
+    }
+
+    static MapPlaceResponse mapPlace(Entry<LandingStoreCard> entry) {
+        LandingStoreCard card = entry.card();
+        return new MapPlaceResponse(Kind.STORE, card.storeId(), card.name(), appImage(card.coverImageUrl()), null,
+                card.addressText(), entry.place().latitude(), entry.place().longitude(), null, card.isNew(), null, null,
+                card.packageDiscounts().stream().map(LandingStoreCard.PackageDiscount::percent)
+                        .max(Comparator.naturalOrder()).orElse(null), false);
+    }
+
+    /** The apps ask for a smaller size of a picture only at this address. */
+    private static String appImage(String landingUrl) {
+        return landingUrl == null ? null : APP_MEDIA_PATH + PublicLandingMedia.extractFileId(landingUrl);
     }
 
     private static String searchText(String... parts) {

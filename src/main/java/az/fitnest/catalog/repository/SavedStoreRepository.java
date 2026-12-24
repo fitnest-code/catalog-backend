@@ -22,6 +22,9 @@ public interface SavedStoreRepository
 
     public List<SavedStore> findByUserIdAndStoreIdIn(Long var1, List<Long> var2);
 
+    @Query("select ss.store.id from SavedStore ss where ss.userId = :userId")
+    java.util.Set<Long> findStoreIdsByUserId(@Param("userId") Long userId);
+
     @Query(value = "select ss.store.id from SavedStore ss where ss.userId = :userId and ss.store.id in :storeIds")
     public List<Long> findStoreIdsByUserIdAndStoreIdIn(@Param(value = "userId") Long var1, @Param(value = "storeIds") List<Long> var2);
 

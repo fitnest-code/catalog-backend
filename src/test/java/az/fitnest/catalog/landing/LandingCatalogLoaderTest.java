@@ -1,5 +1,14 @@
 package az.fitnest.catalog.landing;
 
+import az.fitnest.catalog.dto.response.MapPlaceResponse;
+import az.fitnest.catalog.dto.response.MapPlaceResponse.Kind;
+import az.fitnest.catalog.dto.v4.GymMembershipPolicyV4.Tier;
+import az.fitnest.catalog.landing.LandingCatalog.Entry;
+import az.fitnest.catalog.landing.dto.LandingGymCard;
+import az.fitnest.catalog.landing.dto.LandingPlace;
+import az.fitnest.catalog.landing.dto.LandingStoreCard;
+import az.fitnest.catalog.model.entity.Gym;
+import az.fitnest.catalog.service.homegym.HomeGymRuleService.HomeGymInfo;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -30,5 +39,32 @@ class LandingCatalogLoaderTest {
                 LandingCatalogLoader.planServices(List.of("gold", "platinum"), Map.of("gold", List.of("Spa"))));
         assertEquals(List.of(), LandingCatalogLoader.planServices(ALL, Map.of("bronze", List.<String>of())));
         assertEquals(List.of(), LandingCatalogLoader.planServices(ALL, Map.<String, List<String>>of()));
+    }
+
+    @Test
+    void aMapPlaceHasTheAddressesAndTiersTheAppsUse() {
+        Gym gym = new Gym();
+        gym.setId(73L);
+        gym.setRating(4.5);
+        LandingGymCard card = new LandingGymCard("73", "Ocean", "/landing/v1/media/11", "/landing/v1/media/22", List.of(),
+                null, "Nizami 1", null, null, 40.4, 49.8, List.of(), "gold", List.of("gold", "platinum"));
+        Entry<LandingGymCard> entry = new Entry<>("73", card, new LandingPlace("73", null, 40.4, 49.8), null, null,
+                List.of(), List.of(), "");
+
+        assertEquals(new MapPlaceResponse(Kind.GYM, 73, "Ocean", "/api/v1/media/stream/11", "22", "Nizami 1", 40.4, 49.8,
+                        4.5, false, Tier.GOLD, Tier.PLATINUM, null, false),
+                LandingCatalogLoader.mapPlace(entry, gym, new HomeGymInfo(Tier.PLATINUM, List.of(Tier.PLATINUM), null)));
+    }
+
+    @Test
+    void aStoreOnTheMapShowsItsHighestDiscountAndWorksWithoutPictures() {
+        LandingStoreCard card = new LandingStoreCard(5L, "Evi", null, null, null, null, 40.4, 49.8, null, List.of(),
+                List.of(new LandingStoreCard.PackageDiscount(1L, 10), new LandingStoreCard.PackageDiscount(4L, 25)), true,
+                null, null, null);
+        Entry<LandingStoreCard> entry = new Entry<>("5", card, new LandingPlace("5", null, 40.4, 49.8), null, null,
+                List.of(), List.of(), "");
+
+        assertEquals(new MapPlaceResponse(Kind.STORE, 5, "Evi", null, null, null, 40.4, 49.8, null, true, null, null, 25,
+                false), LandingCatalogLoader.mapPlace(entry));
     }
 }

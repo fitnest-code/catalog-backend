@@ -1,5 +1,6 @@
 package az.fitnest.catalog.landing;
 
+import az.fitnest.catalog.dto.response.MapPlaceResponse;
 import az.fitnest.catalog.exception.ResourceNotFoundException;
 import az.fitnest.catalog.landing.LandingCatalog.Entry;
 import az.fitnest.catalog.landing.LandingCatalog.Listing;
@@ -13,11 +14,12 @@ import az.fitnest.catalog.landing.dto.LandingStats;
 import az.fitnest.catalog.landing.dto.LandingStoreCard;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.Objects;
 
 /** Answers every website request from memory; nothing here reaches the database. */
 @Service
-class LandingCatalogService {
+public class LandingCatalogService {
 
     private static final int MAX_PAGE_SIZE = 500;
 
@@ -75,6 +77,11 @@ class LandingCatalogService {
 
     LandingStats stats() {
         return catalog().stats();
+    }
+
+    /** For the map of the apps: gyms, then stores, nobody's saved places marked. */
+    public List<MapPlaceResponse> mapPlaces() {
+        return catalog().mapPlaces();
     }
 
     boolean isPublicMedia(String fileId) {
