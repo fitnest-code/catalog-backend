@@ -1,5 +1,8 @@
 package az.fitnest.catalog.service;
 
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.http.HttpStatus;
+import az.fitnest.catalog.service.category.CategoryEntryPriceResolver;
 import jakarta.validation.constraints.*;
 import java.util.LinkedHashMap;
 import org.springframework.stereotype.Service;
@@ -45,8 +48,12 @@ public class GymEntranceV4Service {
    */
   public Object scan(Scan input, boolean requireCategoryWhenNeeded) {
     Long userId = checkIn.requireUserAndConfig();
-    checkIn.validatedGym(
+    var gym = checkIn.validatedGym(
         input.gymId(), input.qrCodeValue(), input.lat(), input.lng(), input.categoryId(), requireCategoryWhenNeeded);
+    // Order prices this scan as the main gym, so a zone with its own price would open for any package at that price.
+    if (input.categoryId() != null && CategoryEntryPriceResolver.hasOwnPrice(gym, input.categoryId())) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "CATEGORY_REQUIRES_ENTRANCE_SCAN");
+    }
     // categoryId is only forwarded when present so v4 order-backend payloads stay identical.
     var payload = new LinkedHashMap<String, Object>();
     payload.put("gymId", input.gymId());
