@@ -84,7 +84,7 @@ public class GymCategoryOfferingsAdminService {
     @Transactional(readOnly = true)
     public List<GymCategoryPriceResponseV5> getPrices(Long gymId, Long categoryId) {
         Gym gym = requireGym(gymId);
-        requireCategory(gym, categoryId);
+        requirePricedCategory(gym, categoryId);
         if (isMain(gym, categoryId)) {
             return gymPrices.findByGymIdOrderByEffectiveFromDescPackageIdAsc(gymId).stream()
                     .map(p -> toResponse(categoryId, p.getPackageId(), p.getSinglePrice(), p.getUnlimitedPrice(),
@@ -103,7 +103,7 @@ public class GymCategoryOfferingsAdminService {
             throw new BadRequestException("CATEGORY_PRICE_INVALID_REQUEST", "packageId is required");
         }
         Gym gym = requireGym(gymId);
-        requireCategory(gym, categoryId);
+        requirePricedCategory(gym, categoryId);
         if (isMain(gym, categoryId)) {
             throw new BadRequestException("MAIN_CATEGORY_PRICE_READ_ONLY",
                     "Main category prices are managed via /api/v1/admin/gyms/{gymId}/home-gym/prices");
@@ -273,6 +273,7 @@ public class GymCategoryOfferingsAdminService {
         String lang = UserContext.getUserLanguage();
         Map<Long, String> names = categoryRepository.findAllById(counts.keySet()).stream()
                 .collect(Collectors.toMap(Category::getId, c -> localizedCategoryName(c, lang)));
+        names.put(CategoryEntryPriceResolver.ALL_SERVICES_ID, CategoryEntryPriceResolver.allServicesName(lang));
         List<GymCategoryAnalyticsResponseV2.Row> out = new ArrayList<>();
         for (Map.Entry<Long, long[]> e : counts.entrySet()) {
             out.add(new GymCategoryAnalyticsResponseV2.Row(String.valueOf(e.getKey()), e.getKey(),
@@ -299,6 +300,15 @@ public class GymCategoryOfferingsAdminService {
         if (categoryId == null || !CategoryEntryPriceResolver.offeredCategoryIds(gym).contains(categoryId)) {
             throw new ResourceNotFoundException("CATEGORY_NOT_ON_GYM", "error.category_not_found");
         }
+    }
+
+    /** A category of the gym, or "all services", which has prices but no hours or services of its own. */
+    private void requirePricedCategory(Gym gym, Long categoryId) {
+        if (CategoryEntryPriceResolver.ALL_SERVICES_ID.equals(categoryId)
+                && CategoryEntryPriceResolver.canOfferAllServices(gym)) {
+            return;
+        }
+        requireCategory(gym, categoryId);
     }
 
     private static boolean isMain(Gym gym, Long categoryId) {

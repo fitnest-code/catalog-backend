@@ -72,7 +72,14 @@ public class GymEntranceV5Service {
         List<GymEntranceEligibilityResponseV5.CategoryChip> chips = GymCategoryOfferingsService.offeredCategories(gym)
                 .stream()
                 .map(e -> chip(e.getKey(), e.getValue(), lang, access.get(e.getKey().getId()), lastCategoryId))
-                .toList();
+                .collect(java.util.stream.Collectors.toCollection(java.util.ArrayList::new));
+        // Shown only to the packages it is sold to; there is no "available from Gold" line for it.
+        if (offerings.offersAllServices(gym, base.packageId())) {
+            Long id = CategoryEntryPriceResolver.ALL_SERVICES_ID;
+            chips.add(new GymEntranceEligibilityResponseV5.CategoryChip(id,
+                    CategoryEntryPriceResolver.allServicesName(lang), GymCategoryOfferingsService.ROLE_ALL,
+                    null, null, true, null, id.equals(lastCategoryId)));
+        }
         return new GymEntranceEligibilityResponseV5(
                 base.allowed(), base.reason(), base.reasonCode(), gym.getName(),
                 GymCategoryOfferingsService.categorySelectionRequired(gym), chips);
@@ -112,6 +119,9 @@ public class GymEntranceV5Service {
             return null;
         }
         String lang = UserContext.getUserLanguage();
+        if (CategoryEntryPriceResolver.ALL_SERVICES_ID.equals(categoryId)) {
+            return CategoryEntryPriceResolver.allServicesName(lang);
+        }
         return GymCategoryOfferingsService.offeredCategories(gym).stream()
                 .filter(e -> categoryId.equals(e.getKey().getId()))
                 .map(e -> offerings.localizedCategoryName(e.getKey(), lang))
@@ -138,7 +148,7 @@ public class GymEntranceV5Service {
         priceResolver.requireOwnedCategory(gym, categoryId);
 
         // Same price sources as the scan: own table for a subcategory, home-gym rules for a main category.
-        boolean subcategory = CategoryEntryPriceResolver.subCategoryIds(gym).contains(categoryId);
+        boolean subcategory = CategoryEntryPriceResolver.hasOwnPrice(gym, categoryId);
         Double single;
         Double monthly;
         if (subcategory) {

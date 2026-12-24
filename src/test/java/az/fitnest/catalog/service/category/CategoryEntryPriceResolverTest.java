@@ -98,6 +98,23 @@ class CategoryEntryPriceResolverTest {
     }
 
     @Test
+    void allServicesIsSoldOnlyToThePickedPackages() {
+        Gym gym = mixedGym();
+        when(categoryPrices.findLatestByGymAndCategories(any(), any(), any())).thenReturn(List.of(
+                GymCategoryPackagePrice.builder().categoryId(CategoryEntryPriceResolver.ALL_SERVICES_ID)
+                        .packageId(GOLD).singlePrice(25.0).effectiveFrom(EPOCH).build()));
+
+        var prices = resolver.resolve(gym, GOLD, CategoryEntryPriceResolver.ALL_SERVICES_ID);
+        assertEquals(25.0, prices.singlePrice());
+        assertTrue(prices.fromSubcategoryTable());
+        assertReason("CATEGORY_PRICE_NOT_CONFIGURED",
+                () -> resolver.resolve(gym, PLATINUM, CategoryEntryPriceResolver.ALL_SERVICES_ID));
+        assertReason("CATEGORY_NOT_ON_GYM", () -> resolver.resolve(
+                gym(List.of(category(GYM_MAIN, "Fitness")), List.of(), false), GOLD,
+                CategoryEntryPriceResolver.ALL_SERVICES_ID));
+    }
+
+    @Test
     void subcategoryPriceFollowsThePackageHierarchy() {
         Gym gym = mixedGym();
         when(categoryPrices.findLatestByGymAndCategories(any(), any(), any())).thenReturn(List.of(

@@ -88,6 +88,24 @@ class GymEntranceV5ServiceTest {
     }
 
     @Test
+    void allServicesIsTheLastChoiceWhenThePackageBuysIt() {
+        Gym gym = gym(List.of(category(GYM_MAIN, "Fitness")), List.of(category(GYM_SUB, "Crossfit")), true);
+        when(classic.checkGymEntranceEligibility(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(GymEntranceEligibilityResponse.builder().allowed(true).packageId(4L).build());
+        when(gymRepository.findWithDetailsById(GYM_ID)).thenReturn(Optional.of(gym));
+        when(offerings.offersAllServices(gym, 4L)).thenReturn(true);
+        when(offerings.categoryAccess(gym, 4L)).thenReturn(java.util.Map.of(
+                GYM_MAIN, new GymCategoryOfferingsService.Access(true, "Bronze"),
+                GYM_SUB, new GymCategoryOfferingsService.Access(true, "Gold")));
+
+        var categories = service.checkEligibility(1L, new GymEntranceEligibilityRequestV5(GYM_ID, null)).categories();
+
+        assertEquals(3, categories.size());
+        assertEquals("ALL", categories.get(2).role());
+        assertTrue(categories.get(2).included());
+    }
+
+    @Test
     void ineligibleUserGetsTheCodeAndNoPackageHints() throws Exception {
         Gym gym = gym(List.of(category(GYM_MAIN, "Fitness")), List.of(), false);
         var base = GymEntranceEligibilityResponse.builder().allowed(false)

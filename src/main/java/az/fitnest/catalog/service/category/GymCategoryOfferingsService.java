@@ -45,6 +45,7 @@ public class GymCategoryOfferingsService {
 
     public static final String ROLE_MAIN = "MAIN";
     public static final String ROLE_SUB = "SUB";
+    public static final String ROLE_ALL = "ALL";
     private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
 
     private final GymCategoryPackagePriceRepository categoryPrices;
@@ -128,6 +129,17 @@ public class GymCategoryOfferingsService {
             out.put(id, new Access(included, minPackage));
         }
         return out;
+    }
+
+    /** Whether the scan screen shows "All services" to a subscriber of this package. */
+    public boolean offersAllServices(Gym gym, Long packageId) {
+        if (packageId == null || !CategoryEntryPriceResolver.canOfferAllServices(gym)) {
+            return false;
+        }
+        var context = homeGymRuleService.packageContext(packageId);
+        return homeGymRuleService.supportsPackage(gym, context)
+                && priceResolver.subcategoryPrice(categoryPrices.findLatestByGymAndCategories(gym.getId(),
+                        List.of(CategoryEntryPriceResolver.ALL_SERVICES_ID), LocalDate.now(BAKU)), context).isPresent();
     }
 
     public List<GymCategoryOfferingV5> buildOfferings(Gym gym, String lang) {

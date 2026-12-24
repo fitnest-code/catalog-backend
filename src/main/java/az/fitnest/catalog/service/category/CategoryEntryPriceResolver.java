@@ -31,6 +31,12 @@ public class CategoryEntryPriceResolver {
 
     private static final ZoneId BAKU = ZoneId.of("Asia/Baku");
 
+    /**
+     * "All services": one entry to every zone of the gym, sold at its own price. Not a row of {@code categories}, so it
+     * never shows up in category lists; its prices sit in {@code gym_category_package_price} like a subcategory's.
+     */
+    public static final Long ALL_SERVICES_ID = 1_000_000L;
+
     private final GymCategoryPackagePriceRepository categoryPrices;
     private final GymPackagePriceRepository gymPrices;
     private final HomeGymRuleService homeGymRuleService;
@@ -63,6 +69,24 @@ public class CategoryEntryPriceResolver {
         return ids;
     }
 
+    /** Only a gym with several zones can sell all of them at once. */
+    public static boolean canOfferAllServices(Gym gym) {
+        return offeredCategoryIds(gym).size() > 1;
+    }
+
+    /** True when the price comes from {@code gym_category_package_price}, not from the gym's own package price. */
+    public static boolean hasOwnPrice(Gym gym, Long categoryId) {
+        return ALL_SERVICES_ID.equals(categoryId) || subCategoryIds(gym).contains(categoryId);
+    }
+
+    public static String allServicesName(String lang) {
+        return switch (lang == null ? "" : lang.toLowerCase(java.util.Locale.ROOT)) {
+            case "en" -> "All services";
+            case "ru" -> "Все услуги";
+            default -> "Bütün xidmətlər";
+        };
+    }
+
     /**
      * Qala Fitness Gəncə (men, women): Gold also covers the pool, so its entry keeps Gold's price.
      * shortcut: fixed gym ids, make it a gym setting when more gyms need it.
@@ -82,7 +106,8 @@ public class CategoryEntryPriceResolver {
         if (categoryId == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CATEGORY_ID_REQUIRED");
         }
-        if (!offeredCategoryIds(gym).contains(categoryId)) {
+        if (ALL_SERVICES_ID.equals(categoryId) ? !canOfferAllServices(gym)
+                : !offeredCategoryIds(gym).contains(categoryId)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "CATEGORY_NOT_ON_GYM");
         }
     }
@@ -94,7 +119,6 @@ public class CategoryEntryPriceResolver {
         Objects.requireNonNull(gym, "gym");
         Objects.requireNonNull(packageId, "packageId");
         LocalDate today = LocalDate.now(BAKU);
-        Set<Long> subs = subCategoryIds(gym);
 
         if (hasSubcategories(gym)) {
             requireOwnedCategory(gym, categoryId);
@@ -108,7 +132,7 @@ public class CategoryEntryPriceResolver {
             effectiveCategory = first != null ? first.getCategoryId() : null;
         }
 
-        if (effectiveCategory != null && subs.contains(effectiveCategory)) {
+        if (effectiveCategory != null && hasOwnPrice(gym, effectiveCategory)) {
             Optional<GymCategoryPackagePrice> row = subcategoryPrice(
                     categoryPrices.findLatestByGymAndCategories(gym.getId(), List.of(effectiveCategory), today),
                     homeGymRuleService.packageContext(packageId));
@@ -140,13 +164,16 @@ public class CategoryEntryPriceResolver {
 
     /**
      * Price row that covers the subscriber: their own package, else the highest lower tier, like main-category
-     * tariffs. A row without a single price is not an offer (admin left the field empty).
+     * tariffs. A row without a single price is not an offer (admin left the field empty). "All services" is offered
+     * only to the packages picked in the admin panel, so it never comes from a lower package.
      */
     public Optional<GymCategoryPackagePrice> subcategoryPrice(
             Collection<GymCategoryPackagePrice> latestRows, HomeGymRuleService.PackageContext context) {
         return latestRows.stream()
                 .filter(p -> p.getSinglePrice() != null
-                        && context.eligiblePackageIds().contains(p.getPackageId()))
+                        && (ALL_SERVICES_ID.equals(p.getCategoryId())
+                                ? p.getPackageId().equals(context.packageId())
+                                : context.eligiblePackageIds().contains(p.getPackageId())))
                 .max(Comparator
                         .comparing((GymCategoryPackagePrice p) -> p.getPackageId().equals(context.packageId()))
                         .thenComparing(p -> homeGymRuleService.packageContext(p.getPackageId()).rank()));

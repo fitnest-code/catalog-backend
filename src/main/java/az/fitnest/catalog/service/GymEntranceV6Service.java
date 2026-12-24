@@ -101,7 +101,7 @@ public class GymEntranceV6Service {
     if (categoryId == null) {
       return "MAIN";
     }
-    if (CategoryEntryPriceResolver.subCategoryIds(gym).contains(categoryId)) {
+    if (CategoryEntryPriceResolver.hasOwnPrice(gym, categoryId)) {
       return "SUB";
     }
     return "MAIN";

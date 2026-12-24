@@ -824,6 +824,8 @@ public class GymEntranceServiceImpl implements GymEntranceService {
         Map<Long, String> categoryNames = categoryRepository.findAllById(pageItems.stream()
                 .map(GymEntranceHistory::getCategoryId).filter(java.util.Objects::nonNull).distinct().toList())
                 .stream().collect(Collectors.toMap(c -> c.getCategoryId(), c -> c.getName(), (a, b) -> a));
+        categoryNames.put(az.fitnest.catalog.service.category.CategoryEntryPriceResolver.ALL_SERVICES_ID,
+                az.fitnest.catalog.service.category.CategoryEntryPriceResolver.allServicesName("az"));
 
         Map<Long, az.fitnest.catalog.client.CachedUser> users = usersOf(pageItems);
         List<GymEntranceHistoryAdminResponse> paginatedDtos = pageItems.stream().map(h -> {
