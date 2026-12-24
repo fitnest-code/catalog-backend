@@ -12,13 +12,13 @@ import az.fitnest.catalog.util.AzerbaijanLocations;
 import az.fitnest.order.grpc.GetHomeGymContextResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -83,10 +83,6 @@ class HomeGymCatalogServiceTest {
 
         assertEquals(1, response.page());
         assertEquals(1, response.pageSize());
-        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(gymRepository).findHomeGymIds(isNull(), isNull(), eq(ELIGIBLE), captor.capture());
-        assertEquals(0, captor.getValue().getPageNumber());
-        assertEquals(1, captor.getValue().getPageSize());
     }
 
     @Test
@@ -99,10 +95,6 @@ class HomeGymCatalogServiceTest {
 
         assertEquals(2, response.page());
         assertEquals(100, response.pageSize());
-        ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(gymRepository).findHomeGymIds(isNull(), isNull(), eq(ELIGIBLE), captor.capture());
-        assertEquals(1, captor.getValue().getPageNumber());
-        assertEquals(100, captor.getValue().getPageSize());
     }
 
     @Test
@@ -146,7 +138,7 @@ class HomeGymCatalogServiceTest {
         gym.getMainCategories().add(category(7L, "Fitness", "https://cdn/fitness.png"));
         gym.getSubCategories().add(category(8L, "CrossFit", "https://cdn/crossfit.png"));
         when(gymRepository.findWithListDetailsByIdIn(List.of(1L))).thenReturn(List.of(gym));
-        when(ruleService.isHomeEligible(gym, GOLD)).thenReturn(true);
+        when(ruleService.homeEligibleGymIds(any(), eq(GOLD))).thenReturn(Set.of(gym.getId()));
 
         HomeGymGymResponse item = service
                 .getGyms(USER_ID, SUBSCRIPTION_ID, null, null, 1, 10, null, null)
@@ -163,7 +155,7 @@ class HomeGymCatalogServiceTest {
         Gym gym = gym(1L, "FitZone", address(40.0, 49.0));
         gym.getSubCategories().add(category(8L, "CrossFit", "https://cdn/crossfit.png"));
         when(gymRepository.findWithListDetailsByIdIn(List.of(1L))).thenReturn(List.of(gym));
-        when(ruleService.isHomeEligible(gym, GOLD)).thenReturn(true);
+        when(ruleService.homeEligibleGymIds(any(), eq(GOLD))).thenReturn(Set.of(gym.getId()));
 
         HomeGymGymResponse item = service
                 .getGyms(USER_ID, SUBSCRIPTION_ID, null, null, 1, 10, null, null)
@@ -179,7 +171,7 @@ class HomeGymCatalogServiceTest {
         gymPage(List.of(1L), 1);
         Gym gym = gym(1L, "FitZone", address(40.0, 49.0));
         when(gymRepository.findWithListDetailsByIdIn(List.of(1L))).thenReturn(List.of(gym));
-        when(ruleService.isHomeEligible(gym, GOLD)).thenReturn(true);
+        when(ruleService.homeEligibleGymIds(any(), eq(GOLD))).thenReturn(Set.of(gym.getId()));
 
         HomeGymGymResponse item = service
                 .getGyms(USER_ID, SUBSCRIPTION_ID, null, null, 1, 10, null, null)
@@ -229,21 +221,22 @@ class HomeGymCatalogServiceTest {
     }
 
     @Test
-    void ineligibleGymsAreFilteredOutOfThePage() {
-        gymPage(List.of(1L, 2L), 2);
-        Gym first = gym(1L, "FitZone", address(40.0, 49.0));
-        Gym second = gym(2L, "NeoGym", address(40.1, 49.0));
-        when(gymRepository.findWithListDetailsByIdIn(List.of(1L, 2L))).thenReturn(List.of(first, second));
-        when(ruleService.isHomeEligible(first, GOLD)).thenReturn(true);
-        when(ruleService.isHomeEligible(second, GOLD)).thenReturn(false);
+    void hiddenGymsDoNotShortenThePageOrTheTotal() {
+        // Android stops loading at the first page shorter than the page size.
+        gymPage(List.of(1L, 2L, 3L, 4L), 4);
+        when(ruleService.homeEligibleGymIds(any(), eq(GOLD))).thenReturn(Set.of(1L, 3L, 4L));
+        when(gymRepository.findWithListDetailsByIdIn(any())).thenAnswer(call ->
+                ((java.util.Collection<Long>) call.getArgument(0)).stream()
+                        .map(id -> gym(id, "Gym " + id, address(40.0, 49.0))).toList());
 
-        PaginatedResponse<HomeGymGymResponse> response =
-                service.getGyms(USER_ID, SUBSCRIPTION_ID, null, null, 1, 10, null, null);
+        PaginatedResponse<HomeGymGymResponse> first =
+                service.getGyms(USER_ID, SUBSCRIPTION_ID, null, null, 1, 2, null, null);
+        PaginatedResponse<HomeGymGymResponse> second =
+                service.getGyms(USER_ID, SUBSCRIPTION_ID, null, null, 2, 2, null, null);
 
-        assertEquals(1, response.items().size());
-        assertEquals("1", response.items().get(0).gymId());
-        // The total still reflects the repository page, not the filtered items.
-        assertEquals(2, response.total());
+        assertEquals(List.of("1", "3"), first.items().stream().map(HomeGymGymResponse::gymId).toList());
+        assertEquals(List.of("4"), second.items().stream().map(HomeGymGymResponse::gymId).toList());
+        assertEquals(3, first.total());
     }
 
     @Test
@@ -252,7 +245,7 @@ class HomeGymCatalogServiceTest {
         Gym first = gym(1L, "One", address(null, null));
         Gym second = gym(2L, "Two", address(null, null));
         when(gymRepository.findWithListDetailsByIdIn(List.of(3L, 1L, 2L))).thenReturn(List.of(first, second));
-        when(ruleService.isHomeEligible(any(Gym.class), eq(GOLD))).thenReturn(true);
+        when(ruleService.homeEligibleGymIds(any(), eq(GOLD))).thenReturn(Set.of(1L, 2L, 3L));
 
         PaginatedResponse<HomeGymGymResponse> response =
                 service.getGyms(USER_ID, SUBSCRIPTION_ID, null, null, 1, 10, null, null);
@@ -266,7 +259,7 @@ class HomeGymCatalogServiceTest {
         gymPage(List.of(1L), 1);
         Gym gym = gym(1L, "FitZone", address(40.1, 49.0));
         when(gymRepository.findWithListDetailsByIdIn(List.of(1L))).thenReturn(List.of(gym));
-        when(ruleService.isHomeEligible(gym, GOLD)).thenReturn(true);
+        when(ruleService.homeEligibleGymIds(any(), eq(GOLD))).thenReturn(Set.of(gym.getId()));
         when(ruleService.availableHours(eq(gym), any(HomeGymRuleService.PackageContext.class)))
                 .thenReturn("09:00-18:00");
 
@@ -290,7 +283,7 @@ class HomeGymCatalogServiceTest {
         gymPage(List.of(1L), 1);
         Gym gym = gym(1L, "FitZone", null);
         when(gymRepository.findWithListDetailsByIdIn(List.of(1L))).thenReturn(List.of(gym));
-        when(ruleService.isHomeEligible(gym, GOLD)).thenReturn(true);
+        when(ruleService.homeEligibleGymIds(any(), eq(GOLD))).thenReturn(Set.of(gym.getId()));
 
         HomeGymGymResponse item = service
                 .getGyms(USER_ID, SUBSCRIPTION_ID, null, null, 1, 10, 40.0, 49.0)
@@ -309,7 +302,7 @@ class HomeGymCatalogServiceTest {
         gymPage(List.of(1L), 1);
         Gym gym = gym(1L, "FitZone", address(null, null));
         when(gymRepository.findWithListDetailsByIdIn(List.of(1L))).thenReturn(List.of(gym));
-        when(ruleService.isHomeEligible(gym, GOLD)).thenReturn(true);
+        when(ruleService.homeEligibleGymIds(any(), eq(GOLD))).thenReturn(Set.of(gym.getId()));
 
         HomeGymGymResponse item = service
                 .getGyms(USER_ID, SUBSCRIPTION_ID, null, null, 1, 10, 40.0, 49.0)

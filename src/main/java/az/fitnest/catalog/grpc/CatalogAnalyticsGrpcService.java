@@ -143,7 +143,8 @@ public class CatalogAnalyticsGrpcService extends GymServiceGrpc.GymServiceImplBa
     ) {
         long count = request.getPackageId() == 0
                 ? 0
-                : gymRepository.countActiveGymsByPackageId(request.getPackageId());
+                : gymRepository.countActiveGymsByPackageIds(
+                        homeGymRuleService.eligiblePackageIds(request.getPackageId()));
         responseObserver.onNext(
                 CountGymsByPackageResponse.newBuilder()
                         .setGymCount(count)
@@ -157,23 +158,17 @@ public class CatalogAnalyticsGrpcService extends GymServiceGrpc.GymServiceImplBa
             CountGymsByPackagesRequest request,
             StreamObserver<CountGymsByPackagesResponse> responseObserver
     ) {
-        java.util.Map<Long, Long> byPackageId = new java.util.HashMap<>();
-        for (Object[] row : gymRepository.countGymsBySubscriptionPackageId()) {
-            if (row == null || row[0] == null || row[1] == null) {
-                continue;
-            }
-            long packageId = ((Number) row[0]).longValue();
-            long gymCount = ((Number) row[1]).longValue();
-            byPackageId.put(packageId, gymCount);
-        }
-
+        List<Long> packageIds = request.getPackageIdsCount() > 0
+                ? request.getPackageIdsList()
+                : gymRepository.countGymsBySubscriptionPackageId().stream()
+                        .map(row -> (Long) row[0])
+                        .filter(java.util.Objects::nonNull)
+                        .toList();
+        // A package opens its own gyms and those of every lower package.
         CountGymsByPackagesResponse.Builder response = CountGymsByPackagesResponse.newBuilder();
-        if (request.getPackageIdsCount() == 0) {
-            byPackageId.forEach(response::putGymCounts);
-        } else {
-            for (long packageId : request.getPackageIdsList()) {
-                response.putGymCounts(packageId, byPackageId.getOrDefault(packageId, 0L));
-            }
+        for (Long packageId : packageIds) {
+            response.putGymCounts(packageId, gymRepository.countActiveGymsByPackageIds(
+                    homeGymRuleService.eligiblePackageIds(packageId)));
         }
         responseObserver.onNext(response.build());
         responseObserver.onCompleted();
