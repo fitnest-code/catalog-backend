@@ -77,6 +77,8 @@ class GymWriteServiceV3MultilingualTest {
     @Mock private az.fitnest.catalog.service.CatalogNotifications catalogNotifications;
     @Mock private GymActivationNotifier gymActivationNotifier;
     @Mock private HomeGymPackageEventPublisher homeGymPackageEventPublisher;
+    @Mock private az.fitnest.catalog.repository.GymCategoryPackagePriceRepository categoryPriceRepository;
+    @Mock private az.fitnest.catalog.repository.GymCategoryServiceLinkRepository categoryServiceLinkRepository;
 
     private GymWriteServiceImpl service;
 
@@ -90,7 +92,7 @@ class GymWriteServiceV3MultilingualTest {
                 new az.fitnest.catalog.service.admin.AdminGymAccess(gymRepository, gymAdminRepository), reservationRepository, gymTrainerService,
                 gymQrCodeService, gymEntranceHistoryRepository, translationService, gymTranslationWriter,
                 imageUploadExecutor, catalogNotifications, gymActivationNotifier,
-                homeGymPackageEventPublisher));
+                homeGymPackageEventPublisher, categoryPriceRepository, categoryServiceLinkRepository));
     }
 
     @Test
@@ -241,5 +243,31 @@ class GymWriteServiceV3MultilingualTest {
         verify(gymTranslationWriter).saveCustomServiceNames(
                 org.mockito.ArgumentMatchers.eq(42L),
                 org.mockito.ArgumentMatchers.argThat(names -> names.size() == 1));
+    }
+
+    @Test
+    void subcategoryPriceGoesToItsOwnTableAndMainStaysOnTheSubscription() {
+        az.fitnest.catalog.model.entity.Category main = new az.fitnest.catalog.model.entity.Category();
+        main.setId(1L);
+        az.fitnest.catalog.model.entity.Category sub = new az.fitnest.catalog.model.entity.Category();
+        sub.setId(6L);
+        var gym = new az.fitnest.catalog.model.entity.Gym();
+        gym.setId(42L);
+        gym.setMainCategories(new java.util.HashSet<>(List.of(main)));
+        gym.setSubCategories(new java.util.HashSet<>(List.of(sub)));
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(service, "updateGymSubscriptionsInternalV2", gym,
+                new az.fitnest.catalog.dto.request.GymCreateStep6RequestV2(List.of(
+                        new az.fitnest.catalog.dto.request.GymCreateStep6SubscriptionRequestV2(2L, 1L, 5.0, null, null),
+                        new az.fitnest.catalog.dto.request.GymCreateStep6SubscriptionRequestV2(2L, 6L, 15.0, null, null))),
+                java.util.Map.of());
+
+        assertEquals(1, gym.getSubscriptions().size());
+        assertEquals(5.0, gym.getSubscriptions().iterator().next().getDailyPrice());
+        verify(categoryPriceRepository).saveAll(org.mockito.ArgumentMatchers.argThat(
+                (Iterable<az.fitnest.catalog.model.entity.GymCategoryPackagePrice> rows) -> {
+                    var row = rows.iterator().next();
+                    return row.getCategoryId() == 6L && row.getPackageId() == 2L && row.getSinglePrice() == 15.0;
+                }));
     }
 }

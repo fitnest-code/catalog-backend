@@ -118,9 +118,10 @@ public class GymCategoryOfferingsService {
             var rows = subPrices.getOrDefault(id, List.of());
             Boolean included = context == null ? null
                     : gymIncluded && (main || priceResolver.subcategoryPrice(rows, context).isPresent());
-            String minPackage = (main ? offered.stream() : rows.stream().map(p -> p.getPackageId()).filter(offered::contains))
+            String minPackage = (main ? offered.stream() : rows.stream().map(p -> p.getPackageId()))
                     .map(homeGymRuleService::packageContext)
-                    .filter(p -> p != null && p.rank() > 0)
+                    // A package above the gym's own ones also enters it, so its category price counts too.
+                    .filter(p -> p != null && p.rank() > 0 && p.eligiblePackageIds().stream().anyMatch(offered::contains))
                     .min(Comparator.comparing(HomeGymRuleService.PackageContext::rank))
                     .map(HomeGymRuleService.PackageContext::name)
                     .orElse(null);

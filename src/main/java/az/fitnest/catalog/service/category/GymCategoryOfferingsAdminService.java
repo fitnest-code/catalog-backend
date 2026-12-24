@@ -108,29 +108,26 @@ public class GymCategoryOfferingsAdminService {
             throw new BadRequestException("MAIN_CATEGORY_PRICE_READ_ONLY",
                     "Main category prices are managed via /api/v1/admin/gyms/{gymId}/home-gym/prices");
         }
-        if (!offeredPackageIds(gym).contains(request.packageId())) {
+        if (!ruleService.supportsPackage(gym, ruleService.packageContext(request.packageId()))) {
             throw new BadRequestException("HOME_GYM_PACKAGE_NOT_IN_GYM", "Package is not offered by this gym");
         }
-        requireNonNegative(request.singlePrice());
+        // An empty price closes the category for the package.
+        if (request.singlePrice() != null) requireNonNegative(request.singlePrice());
         // Subcategory offerings are single-entry only; monthly stays on membership/gym_package_price.
 
-        boolean firstVersion = categoryPrices
-                .findByGymIdAndCategoryIdOrderByPackageIdAscEffectiveFromDesc(gymId, categoryId).stream()
-                .noneMatch(p -> request.packageId().equals(p.getPackageId()));
+        // Applies from this month, like the main category's price; only a later month can be asked for.
         LocalDate currentMonth = currentMonthStart();
-        LocalDate effectiveFrom;
-        if (firstVersion) {
-            LocalDate requested = request.effectiveFrom() == null ? null : request.effectiveFrom().withDayOfMonth(1);
-            effectiveFrom = requested != null && requested.isAfter(currentMonth) ? requested : currentMonth;
-        } else {
-            effectiveFrom = effectiveMonth(request.effectiveFrom());
-        }
+        LocalDate requested = request.effectiveFrom() == null ? currentMonth : request.effectiveFrom().withDayOfMonth(1);
+        LocalDate effectiveFrom = requested.isAfter(currentMonth) ? requested : currentMonth;
 
-        LocalDate finalEffectiveFrom = effectiveFrom;
-        GymCategoryPackagePrice row = categoryPrices
+        List<GymCategoryPackagePrice> versions = categoryPrices
                 .findByGymIdAndCategoryIdOrderByPackageIdAscEffectiveFromDesc(gymId, categoryId).stream()
-                .filter(p -> request.packageId().equals(p.getPackageId())
-                        && finalEffectiveFrom.equals(p.getEffectiveFrom()))
+                .filter(p -> request.packageId().equals(p.getPackageId()))
+                .toList();
+        // The price typed last wins: versions planned for later months would silently undo it.
+        categoryPrices.deleteAll(versions.stream().filter(p -> p.getEffectiveFrom().isAfter(effectiveFrom)).toList());
+        GymCategoryPackagePrice row = versions.stream()
+                .filter(p -> effectiveFrom.equals(p.getEffectiveFrom()))
                 .findFirst()
                 .orElseGet(GymCategoryPackagePrice::new);
         row.setGym(gym);
@@ -307,16 +304,6 @@ public class GymCategoryOfferingsAdminService {
                 && gym.getMainCategories().stream().anyMatch(c -> categoryId.equals(c.getId()));
     }
 
-    private Set<Long> offeredPackageIds(Gym gym) {
-        Set<Long> ids = new LinkedHashSet<>();
-        if (gym.getSubscriptions() != null) {
-            for (GymSubscription s : gym.getSubscriptions()) {
-                if (s.getPackageId() != null) ids.add(s.getPackageId());
-            }
-        }
-        return ids;
-    }
-
     private GymCategoryPriceResponseV5 toResponse(Long categoryId, Long packageId, Double single, Double unlimited,
                                                   LocalDate effectiveFrom) {
         String name = null;
@@ -357,12 +344,5 @@ public class GymCategoryOfferingsAdminService {
 
     private static LocalDate currentMonthStart() {
         return LocalDate.now(HomeGymRuleService.BAKU).withDayOfMonth(1);
-    }
-
-    private static LocalDate effectiveMonth(LocalDate requested) {
-        LocalDate nextMonthStart = currentMonthStart().plusMonths(1);
-        if (requested == null) return nextMonthStart;
-        LocalDate date = requested.withDayOfMonth(1);
-        return date.isBefore(nextMonthStart) ? nextMonthStart : date;
     }
 }

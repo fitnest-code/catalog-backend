@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.*;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
@@ -212,10 +213,14 @@ public class GymMembershipPolicyV4Service {
   /**
    * QR entrance and v4 {@code supportedSubscriptions} both read {@code gym_subscriptions}. Keep one
    * row per included package and set its services from policy {@code categories} so the app matches
-   * admin (empty Gold rows previously showed nothing / inherited wrong services).
+   * admin (empty Gold rows previously showed nothing / inherited wrong services). Packages without a
+   * price lose their row.
    */
   private void syncIncludedSubscriptions(Gym gym, List<PackageRule> packages) {
-    boolean dirty = false;
+    Set<Long> notIncluded =
+        packages.stream().filter(r -> !r.included()).map(PackageRule::packageId).collect(Collectors.toSet());
+    // A left-over row would keep letting the package in, at 0 AZN.
+    boolean dirty = gym.getSubscriptions().removeIf(s -> notIncluded.contains(s.getPackageId()));
     for (PackageRule rule : packages) {
       if (!rule.included() || rule.packageId() == null) continue;
       GymSubscription subscription =

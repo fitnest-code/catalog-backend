@@ -69,6 +69,10 @@ import az.fitnest.catalog.service.GymWriteService;
 import az.fitnest.catalog.service.ReverseGeocodingService;
 import az.fitnest.catalog.util.PhoneUtil;
 import az.fitnest.catalog.util.UserContext;
+import az.fitnest.catalog.service.category.CategoryEntryPriceResolver;
+import az.fitnest.catalog.service.homegym.HomeGymRuleService;
+import az.fitnest.catalog.model.entity.GymCategoryPackagePrice;
+import az.fitnest.catalog.model.entity.GymCategoryServiceLink;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
@@ -122,6 +126,8 @@ public class GymWriteServiceImpl implements GymWriteService {
     private final az.fitnest.catalog.service.CatalogNotifications catalogNotifications;
     private final az.fitnest.catalog.service.GymActivationNotifier gymActivationNotifier;
     private final az.fitnest.catalog.service.homegym.HomeGymPackageEventPublisher homeGymPackageEventPublisher;
+    private final az.fitnest.catalog.repository.GymCategoryPackagePriceRepository gymCategoryPackagePriceRepository;
+    private final az.fitnest.catalog.repository.GymCategoryServiceLinkRepository gymCategoryServiceLinkRepository;
 
     @Autowired
     private jakarta.persistence.EntityManager entityManager;
@@ -2604,6 +2610,9 @@ public class GymWriteServiceImpl implements GymWriteService {
 
         Set<String> processedPairs = new HashSet<>();
         Map<String, SupportedService> nameToService = new HashMap<>();
+        Set<Long> subCategoryIds = CategoryEntryPriceResolver.subCategoryIds(gym);
+        List<GymCategoryPackagePrice> subPrices = new ArrayList<>();
+        Map<Long, Set<Long>> subServiceIds = new HashMap<>();
         int globalIconIndex = 0;
 
         for (GymCreateStep6SubscriptionRequestV2 subReq : request.subscriptions()) {
@@ -2674,11 +2683,40 @@ public class GymWriteServiceImpl implements GymWriteService {
                 }
             }
 
+            // A subcategory has its own price table; gym_subscriptions holds the main category only.
+            if (subCategoryIds.contains(subReq.categoryId())) {
+                subPrices.add(GymCategoryPackagePrice.builder()
+                        .gym(gym)
+                        .categoryId(subReq.categoryId())
+                        .packageId(subReq.packageId())
+                        .singlePrice(subReq.dailyPrice())
+                        .effectiveFrom(java.time.LocalDate.now(HomeGymRuleService.BAKU).withDayOfMonth(1))
+                        .build());
+                services.forEach(s -> subServiceIds
+                        .computeIfAbsent(subReq.categoryId(), k -> new HashSet<>()).add(s.getId()));
+                continue;
+            }
             subscription.setSupportedServices(services);
             gym.getSubscriptions().add(subscription);
         }
 
         gymRepository.save(gym);
+        saveSubcategoryOffers(gymId, subCategoryIds, subPrices, subServiceIds);
+    }
+
+    private void saveSubcategoryOffers(Long gymId, Set<Long> subCategoryIds, List<GymCategoryPackagePrice> prices,
+                                       Map<Long, Set<Long>> serviceIds) {
+        for (Long categoryId : subCategoryIds) {
+            gymCategoryPackagePriceRepository.deleteByGymIdAndCategoryId(gymId, categoryId);
+            gymCategoryServiceLinkRepository.deleteByGymIdAndCategoryId(gymId, categoryId);
+        }
+        gymCategoryPackagePriceRepository.flush();
+        gymCategoryServiceLinkRepository.flush();
+        gymCategoryPackagePriceRepository.saveAll(prices);
+        gymCategoryServiceLinkRepository.saveAll(serviceIds.entrySet().stream()
+                .flatMap(e -> e.getValue().stream().map(id -> GymCategoryServiceLink.builder()
+                        .gymId(gymId).categoryId(e.getKey()).supportedServiceId(id).build()))
+                .toList());
     }
 
     private void applyResolvedAddress(

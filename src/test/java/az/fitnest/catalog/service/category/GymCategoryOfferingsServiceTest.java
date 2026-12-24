@@ -103,6 +103,19 @@ class GymCategoryOfferingsServiceTest {
         assertEquals(new GymCategoryOfferingsService.Access(null, "Gold"), service.categoryAccess(gym, null).get(GYM_SUB));
     }
 
+    @Test
+    void categoryPricedAboveTheGymsOwnPackagesStillNamesItsLowestPackage() {
+        Long gold = 1203L;
+        when(homeGymRuleService.packageContext(gold))
+                .thenReturn(new HomeGymRuleService.PackageContext(gold, "Gold", 3, List.of(BRONZE, gold)));
+        Gym gym = gym(List.of(category(GYM_MAIN, "Fitness")), List.of(category(GYM_SUB, "Spa")), true);
+        gym.setSubscriptions(new java.util.LinkedHashSet<>(List.of(offer(BRONZE))));
+        when(categoryPrices.findLatestByGymAndCategories(any(), anyCollection(), any())).thenReturn(List.of(
+                GymCategoryPackagePrice.builder().categoryId(GYM_SUB).packageId(gold).singlePrice(8.0).build()));
+
+        assertEquals("Gold", service.categoryAccess(gym, null).get(GYM_SUB).minPackageName());
+    }
+
     // ------------------------------------------------------------------
     // categorySelectionRequired
     // ------------------------------------------------------------------

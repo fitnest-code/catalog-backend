@@ -423,6 +423,10 @@ class GymMembershipPolicyV4ServiceTest {
             .status(az.fitnest.catalog.model.enums.GymStatus.ACTIVE)
             .subscriptions(new HashSet<>())
             .build();
+    // Platinum was sold before; its price is empty now, so it must lose access.
+    var platinum = new GymSubscription();
+    platinum.setPackageId(4L);
+    gym.getSubscriptions().add(platinum);
     org.mockito.Mockito.when(gyms.findById(244L)).thenReturn(Optional.of(gym));
     org.mockito.Mockito.when(gyms.save(org.mockito.ArgumentMatchers.any())).thenAnswer(a -> a.getArgument(0));
     org.mockito.Mockito.when(repo.findById(244L)).thenReturn(Optional.empty());
