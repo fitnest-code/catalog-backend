@@ -87,6 +87,11 @@ class GymCategoryOfferingsAdminPriceTest {
 
         assertEquals(MONTH.plusMonths(1), saved.effectiveFrom());
         assertEquals(10.0, current.getSinglePrice());
+
+        // A first price for the package waits too: it would replace the lower package's price at once.
+        when(prices.findByGymIdAndCategoryIdOrderByPackageIdAscEffectiveFromDesc(GYM_ID, GYM_SUB)).thenReturn(List.of());
+        assertEquals(MONTH.plusMonths(1), service.upsertPrice(GYM_ID, GYM_SUB,
+                new GymCategoryPriceRequestV5(BRONZE, 99.0, null, null)).effectiveFrom());
     }
 
     @Test

@@ -119,9 +119,9 @@ public class GymCategoryOfferingsAdminService {
                 .findByGymIdAndCategoryIdOrderByPackageIdAscEffectiveFromDesc(gymId, categoryId).stream()
                 .filter(p -> request.packageId().equals(p.getPackageId()))
                 .toList();
-        // A first price applies from this month, and so does a platform admin's change, like the main category's price.
-        // Gym staff change what their own gym is paid, so their change waits for the next month.
-        LocalDate earliest = versions.isEmpty() || adminGymAccess.isPlatformAdmin()
+        // A platform admin's price applies from this month, like the main category's price.
+        // Gym staff set what their own gym is paid, so theirs waits for the next month.
+        LocalDate earliest = adminGymAccess.isPlatformAdmin()
                 ? currentMonthStart() : currentMonthStart().plusMonths(1);
         LocalDate requested = request.effectiveFrom() == null ? earliest : request.effectiveFrom().withDayOfMonth(1);
         LocalDate effectiveFrom = requested.isAfter(earliest) ? requested : earliest;
