@@ -81,7 +81,6 @@ import static az.fitnest.catalog.landing.LandingText.fold;
 class LandingCatalogLoader {
 
     static final String MEDIA_PATH = "/landing/v1/media/";
-    private static final String APP_MEDIA_PATH = "/api/v1/media/stream/";
 
     private static final int MAX_GALLERY_IMAGES = 16;
     private static final int MAX_CARD_PHOTOS = 6;
@@ -145,7 +144,7 @@ class LandingCatalogLoader {
         Map<Long, LandingStoreCard> storesById = storeList.entries().stream().map(Entry::card)
                 .collect(Collectors.toUnmodifiableMap(LandingStoreCard::storeId, Function.identity()));
         return new LandingCatalog(Collections.unmodifiableMap(byLanguage), storeList, storesById, logos,
-                stats(tiers, stores.size(), plans), mapPlaces(gyms, byLanguage.get(LandingLanguage.AZ), storeList),
+                stats(tiers, stores.size(), plans), mapPlaces(gyms, byLanguage.get(LandingLanguage.AZ), stores, storeList),
                 Set.copyOf(media.ids));
     }
 
@@ -196,22 +195,25 @@ class LandingCatalogLoader {
         return latitude == null || longitude == null || latitude == 0 && longitude == 0 ? null : new LandingPlace(id, coverImageUrl, latitude, longitude);
     }
 
-    /** The pins of the website with what the cards of the apps show. Names and addresses of gyms have one language. */
-    private List<MapPlaceResponse> mapPlaces(List<Gym> gyms, Localized localized, Listing<LandingStoreCard> stores) {
+    /** The pins of the website with what the cards of the apps show; pictures as the lists of the apps send them. Names and addresses of gyms have one language. */
+    private List<MapPlaceResponse> mapPlaces(List<Gym> gyms, Localized localized, List<Store> stores,
+                                             Listing<LandingStoreCard> storeList) {
         Map<Long, HomeGymInfo> homeGyms = homeGymRuleService.homeGymInfoByGym(gyms);
         Map<String, Gym> gymsById = gyms.stream().collect(Collectors.toMap(gym -> gym.getId().toString(), Function.identity()));
+        Map<String, Store> storesById = stores.stream().collect(Collectors.toMap(store -> store.getId().toString(), Function.identity()));
         return Stream.concat(
                 localized.gyms().entries().stream().filter(entry -> entry.place() != null).map(entry -> {
                     Gym gym = gymsById.get(entry.id());
                     return mapPlace(entry, gym, homeGyms.get(gym.getId()));
                 }),
-                stores.entries().stream().filter(entry -> entry.place() != null).map(LandingCatalogLoader::mapPlace))
+                storeList.entries().stream().filter(entry -> entry.place() != null)
+                        .map(entry -> mapPlace(entry, storesById.get(entry.id()))))
                 .toList();
     }
 
     static MapPlaceResponse mapPlace(Entry<LandingGymCard> entry, Gym gym, HomeGymInfo homeGym) {
         LandingGymCard card = entry.card();
-        return new MapPlaceResponse(Kind.GYM, gym.getId(), card.name(), appImage(card.coverImageUrl()),
+        return new MapPlaceResponse(Kind.GYM, gym.getId(), card.name(), gym.getCoverImageUrl(),
                 PublicLandingMedia.extractFileId(card.photoUrl()), card.location(),
                 entry.place().latitude(), entry.place().longitude(), gym.getRating(),
                 gym.getCreatedDate() != null && gym.getCreatedDate().isAfter(LocalDateTime.now().minusMonths(1)),
@@ -219,17 +221,12 @@ class LandingCatalogLoader {
                 homeGym == null ? null : homeGym.minTier(), null, false);
     }
 
-    static MapPlaceResponse mapPlace(Entry<LandingStoreCard> entry) {
+    static MapPlaceResponse mapPlace(Entry<LandingStoreCard> entry, Store store) {
         LandingStoreCard card = entry.card();
-        return new MapPlaceResponse(Kind.STORE, card.storeId(), card.name(), appImage(card.coverImageUrl()), null,
+        return new MapPlaceResponse(Kind.STORE, card.storeId(), card.name(), store.getCoverImageUrl(), null,
                 card.addressText(), entry.place().latitude(), entry.place().longitude(), null, card.isNew(), null, null,
                 card.packageDiscounts().stream().map(LandingStoreCard.PackageDiscount::percent)
                         .max(Comparator.naturalOrder()).orElse(null), false);
-    }
-
-    /** The apps ask for a smaller size of a picture only at this address. */
-    private static String appImage(String landingUrl) {
-        return landingUrl == null ? null : APP_MEDIA_PATH + PublicLandingMedia.extractFileId(landingUrl);
     }
 
     private static String searchText(String... parts) {
