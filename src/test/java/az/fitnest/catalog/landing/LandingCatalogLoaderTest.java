@@ -54,7 +54,7 @@ class LandingCatalogLoaderTest {
                 List.of(), List.of(), "");
 
         assertEquals(new MapPlaceResponse(Kind.GYM, 73, "Ocean", "https://fitnest.az/api/media/11", "22", "Nizami 1", 40.4, 49.8,
-                        4.5, false, Tier.GOLD, Tier.PLATINUM, null, false),
+                        4.5, false, Tier.GOLD, Tier.PLATINUM, null, null, false),
                 LandingCatalogLoader.mapPlace(entry, gym, new HomeGymInfo(Tier.PLATINUM, List.of(Tier.PLATINUM), null)));
     }
 
@@ -62,11 +62,11 @@ class LandingCatalogLoaderTest {
     void aStoreOnTheMapShowsItsHighestDiscountAndWorksWithoutPictures() {
         LandingStoreCard card = new LandingStoreCard(5L, "Evi", null, null, null, null, 40.4, 49.8, null, List.of(),
                 List.of(new LandingStoreCard.PackageDiscount(1L, 10), new LandingStoreCard.PackageDiscount(4L, 25)), true,
-                null, null, null);
+                null, null, "https://evi.az");
         Entry<LandingStoreCard> entry = new Entry<>("5", card, new LandingPlace("5", null, 40.4, 49.8), null, null,
                 List.of(), List.of(), "");
 
         assertEquals(new MapPlaceResponse(Kind.STORE, 5, "Evi", null, null, null, 40.4, 49.8, null, true, null, null, 25,
-                false), LandingCatalogLoader.mapPlace(entry, new Store()));
+                "https://evi.az", false), LandingCatalogLoader.mapPlace(entry, new Store()));
     }
 }

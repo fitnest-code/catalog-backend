@@ -34,6 +34,6 @@ class MapPlaceServiceTest {
     }
 
     private static MapPlaceResponse place(Kind kind, long id) {
-        return new MapPlaceResponse(kind, id, "A", null, null, null, 40.4, 49.8, null, false, null, null, null, false);
+        return new MapPlaceResponse(kind, id, "A", null, null, null, 40.4, 49.8, null, false, null, null, null, null, false);
     }
 }
