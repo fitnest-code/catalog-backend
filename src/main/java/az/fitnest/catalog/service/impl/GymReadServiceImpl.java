@@ -460,7 +460,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         String searchKey = (q != null && !q.isBlank()) ? q.trim() : null;
 
         boolean hasSubscriptionFilter = (subscriptionId != null);
-        List<Long> subscriptionIds = hasSubscriptionFilter ? java.util.Collections.singletonList(subscriptionId) : java.util.Collections.singletonList(-1L);
+        List<Long> subscriptionIds = subscriptionFilterIds(subscriptionId);
 
         if (userLat != null && userLng != null && ("CLOSEST".equalsIgnoreCase(type) || type == null || type.isEmpty() || "ALL".equalsIgnoreCase(type))) {
             Pageable distancePageable = PageRequest.of(Math.max(0, page - 1), pageSize);
@@ -892,6 +892,11 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .build();
     }
 
+    /** A subscription opens the gyms of its own package and of every lower one. */
+    private List<Long> subscriptionFilterIds(Long packageId) {
+        return homeGymRuleService.eligiblePackageIds(packageId);
+    }
+
     @Transactional(readOnly = true)
     public GymCountResponse getGymCount(String type, Long subscriptionId, Long categoryId) {
         java.time.LocalDateTime newThreshold = null;
@@ -899,7 +904,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             // "New" = created within the last 1 month (same rule as gym cards).
             newThreshold = java.time.LocalDateTime.now().minusMonths(1);
         }
-        long count = gymRepository.countGymsWithFilters(categoryId, subscriptionId, newThreshold);
+        long count = gymRepository.countGymsWithFilters(categoryId, subscriptionId != null,
+                subscriptionFilterIds(subscriptionId), newThreshold);
         return new GymCountResponse(count, type != null ? type : "all", subscriptionId, categoryId);
     }
 
@@ -1005,7 +1011,8 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         return results.stream()
                 .map(row -> {
                     Long packageId = (Long) row[0];
-                    Long count = (Long) row[1];
+                    long count = packageId == null ? (Long) row[1]
+                            : gymRepository.countActiveGymsByPackageIds(homeGymRuleService.eligiblePackageIds(packageId));
                     String packageName = "UNKNOWN";
                     if (packageId != null && knownPackages3.containsKey(packageId)) {
                         packageName = knownPackages3.get(packageId).getName();
@@ -2240,7 +2247,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
             String searchPattern = az.fitnest.catalog.util.SearchText.likePattern(q);
 
             boolean hasSubscriptionFilter = (subscriptionId != null);
-            List<Long> subscriptionIds = hasSubscriptionFilter ? java.util.Collections.singletonList(subscriptionId) : java.util.Collections.singletonList(-1L);
+            List<Long> subscriptionIds = subscriptionFilterIds(subscriptionId);
 
             Pageable nativePageable = PageRequest.of(Math.max(0, page - 1), pageSize);
             if (userLat != null && userLng != null && ("CLOSEST".equalsIgnoreCase(type) || type == null || type.isEmpty() || "ALL".equalsIgnoreCase(type))) {
@@ -2465,9 +2472,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         List<Long> hierarchyPackageIds = resolveHierarchyPackageIds(packageId, requestedRank);
         boolean useHomeSql = filterHomeEligible && hierarchyPackageIds != null;
         boolean hasSubscriptionFilter = subscriptionId != null;
-        List<Long> subscriptionIds = hasSubscriptionFilter
-                ? java.util.Collections.singletonList(subscriptionId)
-                : java.util.Collections.singletonList(-1L);
+        List<Long> subscriptionIds = subscriptionFilterIds(subscriptionId);
         boolean asc = "asc".equalsIgnoreCase(sortDir);
         boolean closest = userLat != null && userLng != null && ("CLOSEST".equalsIgnoreCase(type)
                 || type == null || type.isEmpty() || "ALL".equalsIgnoreCase(type));

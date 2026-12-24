@@ -193,6 +193,41 @@ class HomeGymReadOnlyScenarioTest {
     }
 
     @Test
+    void aHigherPackageFollowsTheHighestLowerPackageTheGymIsSoldIn() {
+        Gym gym = gym(GYM_ID, true, BRONZE, SILVER);
+
+        // Silver gym: Gold and Platinum rows are "not included", as the admin panel stores them.
+        policy(false, false, true, true, false, false, false, false);
+        assertFalse(service.isHomeEligible(gym, BRONZE));
+        assertTrue(service.isHomeEligible(gym, SILVER));
+        assertTrue(service.isHomeEligible(gym, GOLD));
+        assertTrue(service.isHomeEligible(gym, PLATINUM));
+
+        // Sold in Gold with the switch off: the admin's own choice stays.
+        policy(false, false, true, true, true, false, false, false);
+        assertTrue(service.isHomeEligible(gym, SILVER));
+        assertFalse(service.isHomeEligible(gym, GOLD));
+
+        // Silver switched off, Bronze on: Gold follows Silver, not Bronze.
+        policy(true, true, true, false, false, false, false, false);
+        assertTrue(service.isHomeEligible(gym, BRONZE));
+        assertFalse(service.isHomeEligible(gym, GOLD));
+    }
+
+    /** included, primaryEnabled for Bronze, Silver, Gold and Platinum. */
+    private void policy(boolean... flags) {
+        String[] tiers = {"BRONZE", "SILVER", "GOLD", "PLATINUM"};
+        String packages = java.util.stream.IntStream.range(0, 4)
+                .mapToObj(i -> "{\"tier\":\"%s\",\"included\":%s,\"primaryEnabled\":%s}"
+                        .formatted(tiers[i], flags[2 * i], flags[2 * i + 1]))
+                .collect(java.util.stream.Collectors.joining(","));
+        GymMembershipPolicyV4Entity policy = new GymMembershipPolicyV4Entity();
+        policy.setGymId(GYM_ID);
+        policy.setPayload("{\"packages\":[" + packages + "]}");
+        when(membershipPolicyRepository.findAllById(any())).thenReturn(List.of(policy));
+    }
+
+    @Test
     void v4PolicyPrimaryOffWinsOverStalePriceHomeEligible() {
         // Muskul shape: V4 Bronze/Silver primary on, Gold/Platinum off — but price rows still
         // say home_eligible=true for higher tiers (sync lag). Policy must win.
@@ -219,7 +254,8 @@ class HomeGymReadOnlyScenarioTest {
 
         assertEquals(Tier.BRONZE, info.minTier());
         assertEquals(List.of(Tier.BRONZE, Tier.SILVER), info.tiers());
-        assertEquals(Boolean.FALSE,
+        // Not sold in Platinum: the subscriber gets the gym through Silver.
+        assertEquals(Boolean.TRUE,
                 service.homeGymInfo(gym(GYM_ID, true, BRONZE, SILVER, GOLD, PLATINUM), 4)
                         .eligibleForRequestedTier());
         assertEquals(Boolean.TRUE,

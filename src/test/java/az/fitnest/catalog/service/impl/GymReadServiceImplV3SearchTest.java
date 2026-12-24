@@ -115,6 +115,25 @@ class GymReadServiceImplV3SearchTest {
     }
 
     @Test
+    void subscriptionFilterAndCountsIncludeEveryLowerPackage() {
+        List<Long> silverAndBelow = List.of(BRONZE, SILVER);
+        when(gymRepository.findGymIdsWithFiltersV2Desc(isNull(), isNull(), eq(true), any(), any(Pageable.class)))
+                .thenReturn(Page.empty());
+        when(gymRepository.countGymsBySubscriptionPackageId())
+                .thenReturn(List.of(new Object[]{BRONZE, 75L}, new Object[]{SILVER, 73L}));
+        when(gymRepository.countActiveGymsByPackageIds(List.of(BRONZE))).thenReturn(75L);
+        when(gymRepository.countActiveGymsByPackageIds(silverAndBelow)).thenReturn(129L);
+
+        service.getGymsV2(null, null, "ALL", null, SILVER, 1, 10, null, null, "DESC");
+        service.getGymsV3(null, null, "ALL", null, SILVER, 1, 10, null, null, "DESC", false, null, null);
+
+        verify(gymRepository, org.mockito.Mockito.times(2)).findGymIdsWithFiltersV2Desc(
+                isNull(), isNull(), eq(true), eq(silverAndBelow), any(Pageable.class));
+        assertEquals(List.of(75L, 129L),
+                service.getGymCountBySubscription().stream().map(row -> row.count()).toList());
+    }
+
+    @Test
     void savedGymSearchMatchesCapitalDottedI() {
         Gym isbo = Gym.builder()
                 .name("İSBO fitness ACADEMY")

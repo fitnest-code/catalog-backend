@@ -9,8 +9,6 @@ import az.fitnest.catalog.model.entity.Category;
 import az.fitnest.catalog.model.entity.Gym;
 import az.fitnest.catalog.repository.GymRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.Page;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -51,32 +50,31 @@ public class HomeGymCatalogService {
         // Folded %pattern% (case and Azerbaijani letters ignored, LIKE wildcards escaped).
         String searchKey = az.fitnest.catalog.util.SearchText.likePattern(q);
 
-        Pageable pageable = PageRequest.of(safePage - 1, safeSize);
-        Page<Long> idPage;
-        if (userLat != null && userLng != null) {
-            idPage = gymRepository.findClosestHomeGymIds(searchKey, categoryId, packageIds, userLat, userLng,
-                    pageable);
-        } else {
-            idPage = gymRepository.findHomeGymIds(searchKey, categoryId, packageIds, pageable);
-        }
+        // The rules run before paging: a page shortened afterwards makes the apps stop loading early.
+        List<Long> candidateIds = userLat != null && userLng != null
+                ? gymRepository.findClosestHomeGymIds(searchKey, categoryId, packageIds, userLat, userLng,
+                        Pageable.unpaged()).getContent()
+                : gymRepository.findHomeGymIds(searchKey, categoryId, packageIds, Pageable.unpaged()).getContent();
+        Set<Long> eligibleIds = candidateIds.isEmpty() ? Set.of()
+                : ruleService.homeEligibleGymIds(gymRepository.findWithSubscriptionsByIdIn(candidateIds), packageId);
+        List<Long> gymIds = candidateIds.stream().filter(eligibleIds::contains).toList();
+        List<Long> pageIds = gymIds.stream().skip((safePage - 1L) * safeSize).limit(safeSize).toList();
 
         List<HomeGymGymResponse> items = new ArrayList<>();
-        if (!idPage.isEmpty()) {
-            List<Long> ids = idPage.getContent();
-            Map<Long, Gym> gyms = gymRepository.findWithListDetailsByIdIn(ids).stream()
+        if (!pageIds.isEmpty()) {
+            Map<Long, Gym> gyms = gymRepository.findWithListDetailsByIdIn(pageIds).stream()
                     .collect(Collectors.toMap(Gym::getId, gym -> gym, (first, second) -> first));
-            for (Long id : ids) {
+            for (Long id : pageIds) {
                 Gym gym = gyms.get(id);
-                if (gym == null || !ruleService.isHomeEligible(gym, packageId)) {
-                    continue;
+                if (gym != null) {
+                    items.add(toResponse(gym, packageContext, userLat, userLng));
                 }
-                items.add(toResponse(gym, packageContext, userLat, userLng));
             }
         }
 
         return PaginatedResponse.<HomeGymGymResponse>builder()
                 .items(items)
-                .total(idPage.getTotalElements())
+                .total((long) gymIds.size())
                 .page(safePage)
                 .pageSize(safeSize)
                 .build();

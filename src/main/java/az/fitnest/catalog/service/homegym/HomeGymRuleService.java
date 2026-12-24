@@ -59,6 +59,9 @@ public class HomeGymRuleService {
     public record PackageContext(Long packageId, String name, int rank, List<Long> eligiblePackageIds) {
     }
 
+    private record PolicyTier(boolean included, boolean primaryEnabled) {
+    }
+
     public record PriceSnapshot(String pricePackageName, Double singlePrice, Double unlimitedPrice) {
     }
 
@@ -156,22 +159,32 @@ public class HomeGymRuleService {
 
     /**
      * R18 master switch plus the package-level switches on the latest price rows.
-     * Eligibility follows the same upward-closed tier rule used by the list endpoints:
-     * a gym is selectable for a package when the package tier is at or above its
-     * {@code homeMinTier}.
+     * A gym that is not sold in the subscriber's own package follows its highest lower one.
      */
     public boolean isHomeEligible(Gym gym, Long packageId) {
         if (gym == null || Boolean.FALSE.equals(gym.getHomeEligible())) {
             return false;
         }
-        if (packageId == null) {
-            return homeGymInfo(gym).eligible();
-        }
-        PackageContext context = packageContext(packageId);
-        Integer requestedRank = context.rank() > 0 ? context.rank() : null;
-        HomeGymInfo info = homeGymInfo(gym, requestedRank);
-        // Match post-purchase listing: tier gate plus gym offering a package in the hierarchy.
-        return Boolean.TRUE.equals(info.eligibleForRequestedTier()) && supportsPackage(gym, context);
+        return homeEligibleGymIds(List.of(gym), packageId).contains(gym.getId());
+    }
+
+    /** Batch form of {@link #isHomeEligible}: one price and one policy query for the whole list. */
+    public Set<Long> homeEligibleGymIds(Collection<Gym> gyms, Long packageId) {
+        PackageContext context = packageId == null ? null : packageContext(packageId);
+        Integer requestedRank = context != null && context.rank() > 0 ? context.rank() : null;
+        Map<Long, HomeGymInfo> infoByGym = homeGymInfoByGym(gyms, requestedRank);
+        return gyms.stream()
+                .filter(gym -> {
+                    HomeGymInfo info = infoByGym.get(gym.getId());
+                    if (info == null) {
+                        return false;
+                    }
+                    // Tier gate plus the gym offering a package in the hierarchy.
+                    return context == null ? info.eligible()
+                            : Boolean.TRUE.equals(info.eligibleForRequestedTier()) && supportsPackage(gym, context);
+                })
+                .map(Gym::getId)
+                .collect(Collectors.toSet());
     }
 
     /**
@@ -237,7 +250,7 @@ public class HomeGymRuleService {
                                 Collectors.toMap(GymPackagePrice::getPackageId, row -> row,
                                         (first, second) -> first)));
         // V4 primaryEnabled is the admin source of truth; price.home_eligible can lag until sync.
-        Map<Long, Map<Integer, Boolean>> policyPrimaryByGym = loadPolicyPrimaryByRank(gymIds);
+        Map<Long, Map<Integer, PolicyTier>> policyByGym = loadPolicyByRank(gymIds);
         Map<Long, HomeGymInfo> result = new HashMap<>();
         for (Gym gym : gyms) {
             if (gym == null || gym.getId() == null) {
@@ -245,14 +258,14 @@ public class HomeGymRuleService {
             }
             result.put(gym.getId(), computeHomeGymInfo(gym,
                     latestPrices.getOrDefault(gym.getId(), Map.of()),
-                    policyPrimaryByGym.get(gym.getId()),
+                    policyByGym.get(gym.getId()),
                     requestedRank));
         }
         return result;
     }
 
     private HomeGymInfo computeHomeGymInfo(Gym gym, Map<Long, GymPackagePrice> latestPrices,
-                                           Map<Integer, Boolean> policyPrimaryByRank,
+                                           Map<Integer, PolicyTier> policyByRank,
                                            Integer requestedRank) {
         if (Boolean.FALSE.equals(gym.getHomeEligible())) {
             return HomeGymInfo.none(requestedRank);
@@ -273,9 +286,9 @@ public class HomeGymRuleService {
         }
         // When V4 lists a primary-enabled tier that has no subscription row yet, still offer it
         // so admin primary-on is visible before syncIncludedSubscriptions catches up.
-        if (policyPrimaryByRank != null) {
-            for (Map.Entry<Integer, Boolean> entry : policyPrimaryByRank.entrySet()) {
-                if (Boolean.TRUE.equals(entry.getValue())) {
+        if (policyByRank != null) {
+            for (Map.Entry<Integer, PolicyTier> entry : policyByRank.entrySet()) {
+                if (entry.getValue().primaryEnabled()) {
                     offeredByRank.putIfAbsent(entry.getKey(), null);
                 }
             }
@@ -284,7 +297,7 @@ public class HomeGymRuleService {
         // off must not wipe a lower enabled tier (Qala Gold on / Platinum off).
         Integer minRank = null;
         for (Map.Entry<Integer, Long> entry : offeredByRank.entrySet()) {
-            if (!isPrimaryDisabled(entry.getKey(), entry.getValue(), latestPrices, policyPrimaryByRank)) {
+            if (!isPrimaryDisabled(entry.getKey(), entry.getValue(), latestPrices, policyByRank)) {
                 minRank = entry.getKey();
                 break;
             }
@@ -302,20 +315,21 @@ public class HomeGymRuleService {
                 continue;
             }
             Long packageId = offeredByRank.get(rank);
-            if (isPrimaryDisabled(rank, packageId, latestPrices, policyPrimaryByRank)) {
+            if (isPrimaryDisabled(rank, packageId, latestPrices, policyByRank)) {
                 continue;
             }
             tiers.add(tier);
         }
         Boolean eligibleForRequestedTier = null;
         if (requestedRank != null) {
-            boolean offeredInHierarchy = offeredByRank.floorKey(requestedRank) != null;
-            Long requestedPackageId = offeredByRank.get(requestedRank);
-            boolean requestedDisabled = isPrimaryDisabled(
-                    requestedRank, requestedPackageId, latestPrices, policyPrimaryByRank);
-            eligibleForRequestedTier = requestedRank >= minRank
-                    && offeredInHierarchy
-                    && !requestedDisabled;
+            // Same inheritance as the V4 quote: the package's own switch when the gym is sold in it,
+            // otherwise the switch of the highest lower package it is sold in.
+            int soldRank = requestedRank;
+            while (soldRank > 0 && !isSoldInTier(soldRank, offeredByRank, latestPrices, policyByRank)) {
+                soldRank--;
+            }
+            eligibleForRequestedTier = soldRank > 0
+                    && !isPrimaryDisabled(soldRank, offeredByRank.get(soldRank), latestPrices, policyByRank);
         }
         return new HomeGymInfo(minTier, List.copyOf(tiers), eligibleForRequestedTier);
     }
@@ -326,9 +340,9 @@ public class HomeGymRuleService {
      */
     private static boolean isPrimaryDisabled(int rank, Long packageId,
                                              Map<Long, GymPackagePrice> latestPrices,
-                                             Map<Integer, Boolean> policyPrimaryByRank) {
-        if (policyPrimaryByRank != null && policyPrimaryByRank.containsKey(rank)) {
-            return !Boolean.TRUE.equals(policyPrimaryByRank.get(rank));
+                                             Map<Integer, PolicyTier> policyByRank) {
+        if (policyByRank != null && policyByRank.containsKey(rank)) {
+            return !policyByRank.get(rank).primaryEnabled();
         }
         if (packageId == null) {
             return false;
@@ -338,17 +352,31 @@ public class HomeGymRuleService {
                 || Boolean.FALSE.equals(price.getHomeEligible()));
     }
 
-    /** rank → primaryEnabled for gyms that have a V4 membership policy. */
-    private Map<Long, Map<Integer, Boolean>> loadPolicyPrimaryByRank(List<Long> gymIds) {
+    /** False for the "not included" rows the admin panel stores for packages the gym is not sold in. */
+    private static boolean isSoldInTier(int rank, Map<Integer, Long> offeredByRank,
+                                        Map<Long, GymPackagePrice> latestPrices,
+                                        Map<Integer, PolicyTier> policyByRank) {
+        if (policyByRank != null && policyByRank.containsKey(rank)) {
+            return policyByRank.get(rank).included();
+        }
+        if (!offeredByRank.containsKey(rank)) {
+            return false;
+        }
+        GymPackagePrice price = latestPrices.get(offeredByRank.get(rank));
+        return price == null || !Boolean.FALSE.equals(price.getIncluded());
+    }
+
+    /** rank → membership switches for gyms that have a V4 membership policy. */
+    private Map<Long, Map<Integer, PolicyTier>> loadPolicyByRank(List<Long> gymIds) {
         if (gymIds == null || gymIds.isEmpty() || membershipPolicyRepository == null) {
             return Map.of();
         }
-        Map<Long, Map<Integer, Boolean>> out = new HashMap<>();
+        Map<Long, Map<Integer, PolicyTier>> out = new HashMap<>();
         for (GymMembershipPolicyV4Entity row : membershipPolicyRepository.findAllById(gymIds)) {
             if (row == null || row.getGymId() == null) {
                 continue;
             }
-            Map<Integer, Boolean> byRank = decodePolicyPrimaryByRank(row.getPayload());
+            Map<Integer, PolicyTier> byRank = decodePolicyByRank(row.getPayload());
             if (!byRank.isEmpty()) {
                 out.put(row.getGymId(), byRank);
             }
@@ -356,7 +384,7 @@ public class HomeGymRuleService {
         return out;
     }
 
-    private Map<Integer, Boolean> decodePolicyPrimaryByRank(String payload) {
+    private Map<Integer, PolicyTier> decodePolicyByRank(String payload) {
         if (payload == null || payload.isBlank()) {
             return Map.of();
         }
@@ -365,7 +393,7 @@ public class HomeGymRuleService {
             if (!packages.isArray()) {
                 return Map.of();
             }
-            Map<Integer, Boolean> byRank = new HashMap<>();
+            Map<Integer, PolicyTier> byRank = new HashMap<>();
             for (JsonNode pkg : packages) {
                 GymMembershipPolicyV4.Tier tier = null;
                 String tierName = pkg.path("tier").asText(null);
@@ -379,7 +407,9 @@ public class HomeGymRuleService {
                 if (tier == null) {
                     continue;
                 }
-                byRank.put(tierRank(tier), pkg.path("primaryEnabled").asBoolean(false));
+                boolean primaryEnabled = pkg.path("primaryEnabled").asBoolean(false);
+                byRank.put(tierRank(tier),
+                        new PolicyTier(primaryEnabled || pkg.path("included").asBoolean(true), primaryEnabled));
             }
             return byRank;
         } catch (Exception ignored) {
