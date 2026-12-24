@@ -115,15 +115,17 @@ public class GymCategoryOfferingsAdminService {
         if (request.singlePrice() != null) requireNonNegative(request.singlePrice());
         // Subcategory offerings are single-entry only; monthly stays on membership/gym_package_price.
 
-        // Applies from this month, like the main category's price; only a later month can be asked for.
-        LocalDate currentMonth = currentMonthStart();
-        LocalDate requested = request.effectiveFrom() == null ? currentMonth : request.effectiveFrom().withDayOfMonth(1);
-        LocalDate effectiveFrom = requested.isAfter(currentMonth) ? requested : currentMonth;
-
         List<GymCategoryPackagePrice> versions = categoryPrices
                 .findByGymIdAndCategoryIdOrderByPackageIdAscEffectiveFromDesc(gymId, categoryId).stream()
                 .filter(p -> request.packageId().equals(p.getPackageId()))
                 .toList();
+        // A first price applies from this month, and so does a platform admin's change, like the main category's price.
+        // Gym staff change what their own gym is paid, so their change waits for the next month.
+        LocalDate earliest = versions.isEmpty() || adminGymAccess.isPlatformAdmin()
+                ? currentMonthStart() : currentMonthStart().plusMonths(1);
+        LocalDate requested = request.effectiveFrom() == null ? earliest : request.effectiveFrom().withDayOfMonth(1);
+        LocalDate effectiveFrom = requested.isAfter(earliest) ? requested : earliest;
+
         // The price typed last wins: versions planned for later months would silently undo it.
         categoryPrices.deleteAll(versions.stream().filter(p -> p.getEffectiveFrom().isAfter(effectiveFrom)).toList());
         GymCategoryPackagePrice row = versions.stream()

@@ -27,14 +27,18 @@ public class AdminGymAccess {
 
     /** Only the access rule, for callers that load the gym themselves (and report 404 on their own). */
     public void requireStaff(long gymId) {
-        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-        if (auth == null) throw new UnauthorizedException("Unauthorized");
-        boolean platformAdmin = auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
-        if (!platformAdmin) {
+        if (SecurityContextHolder.getContext().getAuthentication() == null) throw new UnauthorizedException("Unauthorized");
+        if (!isPlatformAdmin()) {
             Long userId = UserContext.getCurrentUserId();
             if (userId == null || !gymAdminRepository.existsByGymIdAndUserId(gymId, userId)) {
                 throw new ForbiddenException("You do not have access to this gym");
             }
         }
+    }
+
+    /** True for FitNest's own admins, false for staff of a gym. */
+    public boolean isPlatformAdmin() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        return auth != null && auth.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
     }
 }

@@ -19,6 +19,7 @@ import az.fitnest.catalog.dto.v5.GymCategoryPriceRequestV5;
 import az.fitnest.catalog.model.entity.GymCategoryPackagePrice;
 import az.fitnest.catalog.repository.GymCategoryPackagePriceRepository;
 import az.fitnest.catalog.repository.GymRepository;
+import az.fitnest.catalog.service.admin.AdminGymAccess;
 import az.fitnest.catalog.service.homegym.HomeGymRuleService;
 import java.time.LocalDate;
 import java.util.List;
@@ -33,6 +34,7 @@ class GymCategoryOfferingsAdminPriceTest {
     private static final LocalDate MONTH = LocalDate.now(HomeGymRuleService.BAKU).withDayOfMonth(1);
 
     private final GymCategoryPackagePriceRepository prices = mock(GymCategoryPackagePriceRepository.class);
+    private final AdminGymAccess access = mock(AdminGymAccess.class);
     private final HomeGymRuleService rules = mock(HomeGymRuleService.class);
     private GymCategoryOfferingsAdminService service;
 
@@ -44,8 +46,8 @@ class GymCategoryOfferingsAdminPriceTest {
         when(gyms.findById(GYM_ID)).thenReturn(Optional.of(gym));
         when(gyms.findWithDetailsById(GYM_ID)).thenReturn(Optional.of(gym));
         ReflectionTestUtils.setField(service, "gymRepository", gyms);
-        ReflectionTestUtils.setField(service, "adminGymAccess",
-                mock(az.fitnest.catalog.service.admin.AdminGymAccess.class));
+        ReflectionTestUtils.setField(service, "adminGymAccess", access);
+        when(access.isPlatformAdmin()).thenReturn(true);
         ReflectionTestUtils.setField(service, "categoryPrices", prices);
         ReflectionTestUtils.setField(service, "ruleService", rules);
         when(rules.packageContext(BRONZE))
@@ -72,6 +74,19 @@ class GymCategoryOfferingsAdminPriceTest {
         assertEquals(MONTH, saved.effectiveFrom());
         assertEquals(12.0, current.getSinglePrice());
         verify(prices).deleteAll(List.of(planned));
+    }
+
+    @Test
+    void gymStaffCannotChangeThisMonthsPrice() {
+        when(access.isPlatformAdmin()).thenReturn(false);
+        var current = row(10, MONTH);
+        when(prices.findByGymIdAndCategoryIdOrderByPackageIdAscEffectiveFromDesc(GYM_ID, GYM_SUB))
+                .thenReturn(List.of(current));
+
+        var saved = service.upsertPrice(GYM_ID, GYM_SUB, new GymCategoryPriceRequestV5(BRONZE, 99.0, null, MONTH));
+
+        assertEquals(MONTH.plusMonths(1), saved.effectiveFrom());
+        assertEquals(10.0, current.getSinglePrice());
     }
 
     @Test
