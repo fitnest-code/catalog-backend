@@ -7,7 +7,9 @@ import java.util.List;
 public record LandingGymDetail(
         @JsonUnwrapped LandingGymCard card,
         List<String> galleryImageUrls,
+        /* General hours, or women's then men's without a label. Use workHoursByGender. */
         List<String> workHours,
+        LandingWorkHours workHoursByGender,
         String description,
         List<String> amenities,
         String note,

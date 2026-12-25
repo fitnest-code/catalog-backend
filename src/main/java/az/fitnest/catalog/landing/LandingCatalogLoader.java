@@ -18,6 +18,7 @@ import az.fitnest.catalog.landing.dto.LandingLogo;
 import az.fitnest.catalog.landing.dto.LandingPlace;
 import az.fitnest.catalog.landing.dto.LandingStats;
 import az.fitnest.catalog.landing.dto.LandingStoreCard;
+import az.fitnest.catalog.landing.dto.LandingWorkHours;
 import az.fitnest.catalog.mapper.GymMapper;
 import az.fitnest.catalog.model.entity.Address;
 import az.fitnest.catalog.model.entity.Category;
@@ -277,7 +278,7 @@ class LandingCatalogLoader {
                 tiers.getFirst(),
                 // Higher plans get in too; the raw list stays for the stats (gyms that sell Platinum).
                 LandingMembershipSupport.tiersFrom(tiers.getFirst()));
-        return new LandingGymDetail(card, gallery, workHours(gym, language), textAndNote[0],
+        return new LandingGymDetail(card, gallery, workHours(gym, language), workHoursByGender(gym, language), textAndNote[0],
                 List.copyOf(amenities), clean(firstNonBlank(note, textAndNote[1]), 500),
                 planServices(card.accessMemberships(), servicesByTier).stream()
                         .map(plan -> new LandingPlanServices(plan.getKey(), plan.getValue().stream()
@@ -377,6 +378,13 @@ class LandingCatalogLoader {
                 .flatMap(hours -> GymMapper.toWorkHoursLines(hours, language.name()).stream())
                 .distinct()
                 .toList());
+    }
+
+    static LandingWorkHours workHoursByGender(Gym gym, LandingLanguage language) {
+        return new LandingWorkHours(
+                earliestFirst(GymMapper.toWorkHoursLines(gym.getGeneralWorkHours(), language.name())),
+                earliestFirst(GymMapper.toWorkHoursLines(gym.getWorkHoursWoman(), language.name())),
+                earliestFirst(GymMapper.toWorkHoursLines(gym.getWorkHoursMan(), language.name())));
     }
 
     /** Keeps the order of the days, but a day with several slots ("Monday: 10:00 - 11:00") starts with the earliest. */
