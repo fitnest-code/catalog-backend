@@ -3,7 +3,7 @@ package az.fitnest.catalog.model.entity;
 import jakarta.persistence.*;
 import lombok.*;
 
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 @Entity
@@ -37,5 +37,6 @@ public class Room {
     @org.hibernate.annotations.BatchSize(size = 20)
     @Builder.Default
     @ToString.Exclude
-    private Set<RoomImage> images = new HashSet<>();
+    @OrderBy("id")
+    private Set<RoomImage> images = new LinkedHashSet<>();
 }

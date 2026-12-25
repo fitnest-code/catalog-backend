@@ -15,6 +15,7 @@ import lombok.*;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -129,7 +130,8 @@ public class Gym
     @Builder.Default
     @ToString.Exclude
     @EqualsAndHashCode.Exclude
-    private Set<az.fitnest.catalog.model.entity.Room> rooms = new HashSet<>();
+    @OrderBy("id")
+    private Set<az.fitnest.catalog.model.entity.Room> rooms = new LinkedHashSet<>();
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
