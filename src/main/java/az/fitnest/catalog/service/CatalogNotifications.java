@@ -112,6 +112,36 @@ public class CatalogNotifications {
         pushToUser(r.getUserId(), title, body);
     }
 
+    /** Push to the member when the gym cancels a reservation it had approved. */
+    public void reservationCancelledByGym(Reservation r, String reason) {
+        String what = r.getGym().getName() + " - " + (r.getLessonType() != null ? r.getLessonType() : "Məşq");
+        String when = when(r.getReservationDate());
+        switch (languageOf(r.getUserId())) {
+            case "EN" -> pushToUser(r.getUserId(), "Reservation cancelled",
+                    String.format("The gym cancelled your reservation %s (%s). Reason: %s", what, when, reason));
+            case "RU" -> pushToUser(r.getUserId(), "Бронирование отменено",
+                    String.format("Зал отменил ваше бронирование %s (%s). Причина: %s", what, when, reason));
+            default -> pushToUser(r.getUserId(), "Rezervasiya ləğv edildi",
+                    String.format("Zal rezervasiyanızı ləğv etdi: %s (%s). Səbəb: %s", what, when, reason));
+        }
+    }
+
+    /** Push to the member when the lesson they booked gets another time, trainer or type. */
+    public void lessonHourChanged(Reservation r, TrainerReservationDate session) {
+        String what = r.getGym().getName() + " - " + r.getLessonType();
+        String when = when(session);
+        switch (languageOf(r.getUserId())) {
+            case "EN" -> pushToUser(r.getUserId(), "Your lesson has changed", String.format("%s is now on %s", what, when));
+            case "RU" -> pushToUser(r.getUserId(), "Занятие изменено", String.format("%s: теперь %s", what, when));
+            default -> pushToUser(r.getUserId(), "Dərsinizdə dəyişiklik var", String.format("%s: yeni vaxt %s", what, when));
+        }
+    }
+
+    private static String when(TrainerReservationDate s) {
+        DateTimeFormatter time = DateTimeFormatter.ofPattern("HH:mm");
+        return s.getDate().format(DateTimeFormatter.ofPattern("dd.MM.yyyy")) + ", " + s.getStartTime().format(time) + "-" + s.getEndTime().format(time);
+    }
+
     /** Push to the author when a moderator approves or rejects their review. */
     public void reviewDecided(Review review, boolean approved) {
         if (review == null || review.getUserId() == null) {

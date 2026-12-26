@@ -19,4 +19,7 @@ public interface ReservationCommandService {
     void approveReservation(Long reservationId);
     void rejectReservation(Long reservationId, String reason);
     void saveOrUpdateRules(Long gymId, Long categoryId, Long lessonId, ReservationRuleUpdateRequest request);
+
+    /** The gym cancels a reservation it had approved: the visit is given back and the member is told why. */
+    void cancelApprovedByGym(Long reservationId, String reason);
 }

@@ -106,4 +106,22 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     void deleteByUserId(Long userId);
 
     List<Reservation> findByReservationDateId(Long reservationDateId);
+
+    /** Waiting reservations first (soonest lesson first), then the others (latest lesson first). */
+    @org.springframework.data.jpa.repository.Query(value = "SELECT r FROM Reservation r JOIN FETCH r.reservationDate d LEFT JOIN FETCH r.trainer LEFT JOIN FETCH r.category " +
+            "WHERE r.gym.id = :gymId AND (:status IS NULL OR r.status = :status) AND (:categoryId IS NULL OR r.category.id = :categoryId) " +
+            "ORDER BY CASE WHEN r.status = az.fitnest.catalog.model.enums.ReservationStatus.PENDING THEN 0 ELSE 1 END, " +
+            "CASE WHEN r.status = az.fitnest.catalog.model.enums.ReservationStatus.PENDING THEN d.date ELSE NULL END ASC, " +
+            "d.date DESC, d.startTime ASC, r.id DESC",
+        countQuery = "SELECT COUNT(r) FROM Reservation r WHERE r.gym.id = :gymId AND (:status IS NULL OR r.status = :status) AND (:categoryId IS NULL OR r.category.id = :categoryId)")
+    Page<Reservation> findForGymMode(
+            @org.springframework.data.repository.query.Param("gymId") Long gymId,
+            @org.springframework.data.repository.query.Param("status") az.fitnest.catalog.model.enums.ReservationStatus status,
+            @org.springframework.data.repository.query.Param("categoryId") Long categoryId, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query("SELECT r.status, COUNT(r) FROM Reservation r WHERE r.gym.id = :gymId AND r.reservationDate.date BETWEEN :from AND :to GROUP BY r.status")
+    List<Object[]> countByStatusForLessonsBetween(
+            @org.springframework.data.repository.query.Param("gymId") Long gymId,
+            @org.springframework.data.repository.query.Param("from") java.time.LocalDate from,
+            @org.springframework.data.repository.query.Param("to") java.time.LocalDate to);
 }

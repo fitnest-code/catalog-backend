@@ -1557,6 +1557,9 @@ public class GymWriteServiceImpl implements GymWriteService {
                     r.setStatus(az.fitnest.catalog.model.enums.ReservationStatus.CANCELLED);
                     r.setCancelledAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Baku")));
                     reservationRepository.save(r);
+                    if (!Boolean.TRUE.equals(r.getAttended())) {
+                        orderServiceGrpcClient.restoreSession(r.getUserId());
+                    }
                     catalogNotifications.lessonHourCancelled(r, session);
                 }
                 session.setStatus(az.fitnest.catalog.model.enums.SessionStatus.CANCELLED);

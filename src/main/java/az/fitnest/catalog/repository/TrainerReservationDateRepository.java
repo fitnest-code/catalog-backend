@@ -53,4 +53,18 @@ public interface TrainerReservationDateRepository extends JpaRepository<TrainerR
     List<TrainerReservationDate> findByGymIdAndDateBetween(Long gymId, LocalDate startDate, LocalDate endDate);
 
     List<TrainerReservationDate> findByGymIdAndDateBefore(Long gymId, LocalDate date);
+
+    @org.springframework.data.jpa.repository.Query(value = "SELECT l FROM TrainerReservationDate l LEFT JOIN FETCH l.trainer LEFT JOIN FETCH l.classType " +
+            "WHERE l.gymId = :gymId AND l.date BETWEEN :from AND :to AND l.status <> az.fitnest.catalog.model.enums.SessionStatus.CANCELLED " +
+            "ORDER BY l.date ASC, l.startTime ASC, l.id",
+        countQuery = "SELECT COUNT(l) FROM TrainerReservationDate l WHERE l.gymId = :gymId AND l.date BETWEEN :from AND :to AND l.status <> az.fitnest.catalog.model.enums.SessionStatus.CANCELLED")
+    org.springframework.data.domain.Page<TrainerReservationDate> findPlanned(
+            @org.springframework.data.repository.query.Param("gymId") Long gymId, @org.springframework.data.repository.query.Param("from") LocalDate from, @org.springframework.data.repository.query.Param("to") LocalDate to, org.springframework.data.domain.Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query(value = "SELECT l FROM TrainerReservationDate l LEFT JOIN FETCH l.trainer LEFT JOIN FETCH l.classType " +
+            "WHERE l.gymId = :gymId AND l.date BETWEEN :from AND :to AND l.status <> az.fitnest.catalog.model.enums.SessionStatus.CANCELLED " +
+            "ORDER BY l.date DESC, l.startTime DESC, l.id",
+        countQuery = "SELECT COUNT(l) FROM TrainerReservationDate l WHERE l.gymId = :gymId AND l.date BETWEEN :from AND :to AND l.status <> az.fitnest.catalog.model.enums.SessionStatus.CANCELLED")
+    org.springframework.data.domain.Page<TrainerReservationDate> findArchived(
+            @org.springframework.data.repository.query.Param("gymId") Long gymId, @org.springframework.data.repository.query.Param("from") LocalDate from, @org.springframework.data.repository.query.Param("to") LocalDate to, org.springframework.data.domain.Pageable pageable);
 }

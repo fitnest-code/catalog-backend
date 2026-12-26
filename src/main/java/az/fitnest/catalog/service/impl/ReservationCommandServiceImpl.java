@@ -249,6 +249,33 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
         catalogNotifications.reservationDecided(reservation, ReservationStatus.REJECTED, reason);
     }
 
+    @Override
+    @Transactional
+    public void cancelApprovedByGym(Long reservationId, String reason) {
+        Reservation reservation = reservationRepository.findById(reservationId)
+                .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
+
+        adminGymAccess.requireStaff(reservation.getGym().getId());
+
+        TrainerReservationDate lesson = reservation.getReservationDate();
+        boolean over = !LocalDateTime.of(lesson.getDate(), lesson.getEndTime())
+                .isAfter(LocalDateTime.now(java.time.ZoneId.of("Asia/Baku")));
+        if (reservation.getStatus() != ReservationStatus.APPROVED || Boolean.TRUE.equals(reservation.getAttended()) || over) {
+            throw new BadRequestException("CANCELLATION_NOT_ALLOWED", "error.cancellation_not_allowed");
+        }
+
+        reservation.setStatus(ReservationStatus.CANCELLED);
+        reservation.setCancelledAt(LocalDateTime.now());
+        reservation.setCancelReasonText(reason);
+        reservation = reservationRepository.save(reservation);
+
+        orderServiceClient.restoreSession(reservation.getUserId());
+
+        auditService.log(reservationId, null, "GYM_CANCEL", "APPROVED", "CANCELLED", reason);
+
+        catalogNotifications.reservationCancelledByGym(reservation, reason);
+    }
+
     @Transactional
     public void saveOrUpdateRules(Long gymId, Long categoryId, Long lessonId, ReservationRuleUpdateRequest request) {
         Gym gym = gymRepository.findById(gymId)
