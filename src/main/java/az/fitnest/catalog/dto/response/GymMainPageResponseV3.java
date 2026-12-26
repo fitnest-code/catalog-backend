@@ -24,6 +24,7 @@ public record GymMainPageResponseV3(
         List<CategoryResponse> categories,
         List<GymPlanItemResponseV2> supportedSubscriptions,
         String workHoursText,
+        GenderWorkHoursResponse workHoursByGender,
         HomeGymInfoResponse homeGym,
         // File ids of interior photos (at most one): iOS shows it instead of asking /gyms/{id}/images per card.
         List<String> imageIds

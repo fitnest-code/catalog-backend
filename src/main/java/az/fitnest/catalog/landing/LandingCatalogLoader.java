@@ -219,7 +219,9 @@ class LandingCatalogLoader {
                 entry.place().latitude(), entry.place().longitude(), gym.getRating(),
                 gym.getCreatedDate() != null && gym.getCreatedDate().isAfter(LocalDateTime.now().minusMonths(1)),
                 Tier.valueOf(card.minEntryMembership().toUpperCase(Locale.ROOT)),
-                homeGym == null ? null : homeGym.minTier(), null, null, false);
+                homeGym == null ? null : homeGym.minTier(), null, null, false,
+                GymMapper.toWorkHoursText(gym.getGeneralWorkHours(), LandingLanguage.AZ.name()),
+                GymMapper.genderWorkHours(gym, LandingLanguage.AZ.name()));
     }
 
     static MapPlaceResponse mapPlace(Entry<LandingStoreCard> entry, Store store) {
@@ -227,7 +229,7 @@ class LandingCatalogLoader {
         return new MapPlaceResponse(Kind.STORE, card.storeId(), card.name(), store.getCoverImageUrl(), null,
                 card.addressText(), entry.place().latitude(), entry.place().longitude(), null, card.isNew(), null, null,
                 card.packageDiscounts().stream().map(LandingStoreCard.PackageDiscount::percent)
-                        .max(Comparator.naturalOrder()).orElse(null), card.socialUrl(), false);
+                        .max(Comparator.naturalOrder()).orElse(null), card.socialUrl(), false, null, null);
     }
 
     private static String searchText(String... parts) {

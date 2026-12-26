@@ -1,5 +1,10 @@
 package az.fitnest.catalog.landing;
 
+import az.fitnest.catalog.dto.response.GenderWorkHoursResponse;
+import az.fitnest.catalog.model.entity.GymWorkHour;
+import az.fitnest.catalog.model.enums.GymWorkHourPeriod;
+import java.time.LocalTime;
+import java.util.Set;
 import az.fitnest.catalog.dto.response.MapPlaceResponse;
 import az.fitnest.catalog.dto.response.MapPlaceResponse.Kind;
 import az.fitnest.catalog.dto.v4.GymMembershipPolicyV4.Tier;
@@ -47,6 +52,7 @@ class LandingCatalogLoaderTest {
         Gym gym = new Gym();
         gym.setId(73L);
         gym.setRating(4.5);
+        gym.setWorkHoursWoman(Set.of(new GymWorkHour(GymWorkHourPeriod.MONDAY, LocalTime.of(8, 0), LocalTime.of(22, 0))));
         gym.setCoverImageUrl("https://fitnest.az/api/media/11");
         LandingGymCard card = new LandingGymCard("73", "Ocean", "/landing/v1/media/11", "/landing/v1/media/22", List.of(),
                 null, "Nizami 1", null, null, 40.4, 49.8, List.of(), "gold", List.of("gold", "platinum"));
@@ -54,7 +60,8 @@ class LandingCatalogLoaderTest {
                 List.of(), List.of(), "");
 
         assertEquals(new MapPlaceResponse(Kind.GYM, 73, "Ocean", "https://fitnest.az/api/media/11", "22", "Nizami 1", 40.4, 49.8,
-                        4.5, false, Tier.GOLD, Tier.PLATINUM, null, null, false),
+                        4.5, false, Tier.GOLD, Tier.PLATINUM, null, null, false,
+                        null, new GenderWorkHoursResponse("Bazar ertəsi: 08:00 - 22:00", null)),
                 LandingCatalogLoader.mapPlace(entry, gym, new HomeGymInfo(Tier.PLATINUM, List.of(Tier.PLATINUM), null)));
     }
 
@@ -67,6 +74,6 @@ class LandingCatalogLoaderTest {
                 List.of(), List.of(), "");
 
         assertEquals(new MapPlaceResponse(Kind.STORE, 5, "Evi", null, null, null, 40.4, 49.8, null, true, null, null, 25,
-                "https://evi.az", false), LandingCatalogLoader.mapPlace(entry, new Store()));
+                "https://evi.az", false, null, null), LandingCatalogLoader.mapPlace(entry, new Store()));
     }
 }

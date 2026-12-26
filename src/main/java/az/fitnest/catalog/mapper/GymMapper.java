@@ -271,6 +271,16 @@ public final class GymMapper {
         return lines.isEmpty() ? null : String.join(" | ", lines);
     }
 
+    /** Null when the gym has general hours, which are then the ones to show, or no hours at all. */
+    public static GenderWorkHoursResponse genderWorkHours(Gym gym, String lang) {
+        if (gym.getGeneralWorkHours() != null && !gym.getGeneralWorkHours().isEmpty()) {
+            return null;
+        }
+        String women = toWorkHoursText(gym.getWorkHoursWoman(), lang);
+        String men = toWorkHoursText(gym.getWorkHoursMan(), lang);
+        return women == null && men == null ? null : new GenderWorkHoursResponse(women, men);
+    }
+
     private static String formatWorkHour(GymWorkHourResponse dto) {
         if (dto == null) {
             return null;

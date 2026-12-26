@@ -865,6 +865,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .category(category)
                 .supportedSubscriptions(supportedSubscriptions)
                 .workHoursText(workHoursText) // Sizin tələb etdiyiniz yeni sahə
+                .workHoursByGender(az.fitnest.catalog.mapper.GymMapper.genderWorkHours(gym, userLanguage))
                 .imageIds(imageIds)
                 .build();
     }
@@ -2537,6 +2538,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .categories(source.categories())
                 .supportedSubscriptions(source.supportedSubscriptions())
                 .workHoursText(source.workHoursText())
+                .workHoursByGender(source.workHoursByGender())
                 .homeGym(homeGym)
                 .imageIds(source.imageIds())
                 .build();
@@ -2722,6 +2724,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
                 .categories(categoryDtos)
                 .supportedSubscriptions(supportedSubscriptions)
                 .workHoursText(workHoursText)
+                .workHoursByGender(az.fitnest.catalog.mapper.GymMapper.genderWorkHours(gym, userLanguage))
                 .imageIds(imageIds)
                 .build();
     }

@@ -1,5 +1,6 @@
 package az.fitnest.catalog.service.homegym;
 
+import az.fitnest.catalog.mapper.GymMapper;
 import az.fitnest.catalog.client.OrderServiceGrpcClient;
 import az.fitnest.catalog.dto.PaginatedResponse;
 import az.fitnest.catalog.dto.response.HomeGymGymResponse;
@@ -117,6 +118,9 @@ public class HomeGymCatalogService {
                 .distanceKm(distanceKm)
                 .rating(gym.getRating())
                 .availableHours(ruleService.availableHours(gym, packageContext))
+                // The app reads the day names in any of its languages
+                .workHoursText(GymMapper.toWorkHoursText(gym.getGeneralWorkHours(), "AZ"))
+                .workHoursByGender(GymMapper.genderWorkHours(gym, "AZ"))
                 .categoryId(category != null ? category.getId() : null)
                 .categoryName(category != null ? category.getName() : null)
                 .categoryIconUrl(category != null ? category.getIconUrl() : null)

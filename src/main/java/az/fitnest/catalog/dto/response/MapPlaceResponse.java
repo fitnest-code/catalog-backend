@@ -21,12 +21,14 @@ public record MapPlaceResponse(
         @Schema(description = "Yalnız zal: əsas zal seçmək üçün ən aşağı paket; əsas zal ola bilmirsə göndərilmir") Tier homeGymTier,
         @Schema(description = "Yalnız mağaza: ən böyük endirim, faizlə") Integer discountPercent,
         @Schema(description = "Yalnız mağaza: kart açanda gedilən link") String socialUrl,
-        boolean isSaved
+        boolean isSaved,
+        @Schema(description = "Yalnız zal: iş saatları, Azərbaycan dilində") String workHoursText,
+        GenderWorkHoursResponse workHoursByGender
 ) {
     public enum Kind { GYM, STORE }
 
     public MapPlaceResponse saved() {
         return new MapPlaceResponse(kind, id, name, coverImageUrl, imageId, address, latitude, longitude, stars, isNew,
-                minTier, homeGymTier, discountPercent, socialUrl, true);
+                minTier, homeGymTier, discountPercent, socialUrl, true, workHoursText, workHoursByGender);
     }
 }

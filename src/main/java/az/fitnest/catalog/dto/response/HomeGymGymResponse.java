@@ -20,6 +20,10 @@ public record HomeGymGymResponse(
         @JsonInclude(JsonInclude.Include.NON_NULL)
         String availableHours,
         @JsonInclude(JsonInclude.Include.NON_NULL)
+        String workHoursText,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        GenderWorkHoursResponse workHoursByGender,
+        @JsonInclude(JsonInclude.Include.NON_NULL)
         Long categoryId,
         @JsonInclude(JsonInclude.Include.NON_NULL)
         String categoryName,
