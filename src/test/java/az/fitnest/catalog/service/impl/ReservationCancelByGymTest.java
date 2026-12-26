@@ -51,7 +51,7 @@ class ReservationCancelByGymTest {
         lesson = TrainerReservationDate.builder().gymId(7L).date(LocalDate.now().plusDays(2))
                 .startTime(LocalTime.of(10, 0)).endTime(LocalTime.of(11, 0)).emptySpaces(8).build();
         reservation = Reservation.builder().userId(5L).gym(gym).reservationDate(lesson).status(ReservationStatus.APPROVED).build();
-        when(reservationRepository.findById(1L)).thenReturn(Optional.of(reservation));
+        when(reservationRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(reservation));
         when(reservationRepository.save(any())).thenAnswer(i -> i.getArgument(0));
         when(lessonRepository.findById(3L)).thenReturn(Optional.of(lesson));
         when(reservationRepository.findByReservationDateId(3L)).thenReturn(List.of(reservation));
@@ -87,6 +87,13 @@ class ReservationCancelByGymTest {
     @Test
     void deletingALessonKeepsVisitsThatWereUsed() {
         reservation.setAttended(true);
+        gyms.deleteLessonHourAdmin(3L);
+        verify(order, never()).restoreSession(any());
+    }
+
+    @Test
+    void deletingAFinishedLessonGivesNothingBack() {
+        lesson.setDate(LocalDate.now().minusDays(1));
         gyms.deleteLessonHourAdmin(3L);
         verify(order, never()).restoreSession(any());
     }

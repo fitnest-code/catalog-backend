@@ -67,6 +67,7 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     long countByGymIdAndStatus(Long gymId, az.fitnest.catalog.model.enums.ReservationStatus status);
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     java.util.Optional<Reservation> findFirstByUserIdAndReservationDateIdAndStatusIn(Long userId, Long reservationDateId, java.util.Collection<az.fitnest.catalog.model.enums.ReservationStatus> statuses);
 
     boolean existsByGymId(Long gymId);
@@ -105,6 +106,12 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 
     void deleteByUserId(Long userId);
 
+    /** For changing a reservation: two changes at once would give the held visit back twice. */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("SELECT r FROM Reservation r WHERE r.id = :id")
+    java.util.Optional<Reservation> findByIdForUpdate(@org.springframework.data.repository.query.Param("id") Long id);
+
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     List<Reservation> findByReservationDateId(Long reservationDateId);
 
     /** Waiting reservations first (soonest lesson first), then the others (latest lesson first). */

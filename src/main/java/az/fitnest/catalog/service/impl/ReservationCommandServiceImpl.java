@@ -174,7 +174,7 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
     @Override
     @Transactional
     public void updateReservationStatus(Long reservationId, ReservationStatus status, String reason) {
-        Reservation reservation = reservationRepository.findById(reservationId)
+        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
 
         adminGymAccess.requireStaff(reservation.getGym().getId());
@@ -204,7 +204,7 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
 
     @Transactional
     public void approveReservation(Long reservationId) {
-        Reservation reservation = reservationRepository.findById(reservationId)
+        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
 
         adminGymAccess.requireStaff(reservation.getGym().getId());
@@ -225,7 +225,7 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
 
     @Transactional
     public void rejectReservation(Long reservationId, String reason) {
-        Reservation reservation = reservationRepository.findById(reservationId)
+        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
 
         adminGymAccess.requireStaff(reservation.getGym().getId());
@@ -252,7 +252,7 @@ public class ReservationCommandServiceImpl implements az.fitnest.catalog.service
     @Override
     @Transactional
     public void cancelApprovedByGym(Long reservationId, String reason) {
-        Reservation reservation = reservationRepository.findById(reservationId)
+        Reservation reservation = reservationRepository.findByIdForUpdate(reservationId)
                 .orElseThrow(() -> new ResourceNotFoundException("RESERVATION_NOT_FOUND", "error.reservation_not_found"));
 
         adminGymAccess.requireStaff(reservation.getGym().getId());
