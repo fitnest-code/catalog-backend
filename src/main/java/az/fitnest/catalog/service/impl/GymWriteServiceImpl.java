@@ -1547,20 +1547,20 @@ public class GymWriteServiceImpl implements GymWriteService {
             }
 
             List<az.fitnest.catalog.model.entity.Reservation> reservations = reservationRepository.findByReservationDateId(lessonHourId);
-            List<az.fitnest.catalog.model.entity.Reservation> activeReservations = reservations.stream()
-                    .filter(r -> r.getStatus() == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED
-                            || r.getStatus() == az.fitnest.catalog.model.enums.ReservationStatus.PENDING)
-                    .collect(Collectors.toList());
-
-            // Once the lesson is over a missed visit counts as used.
+            // Reservations of a lesson that is over are left to ReservationScheduler, which uses up the held visits.
             boolean over = !java.time.LocalDateTime.of(session.getDate(), session.getEndTime())
                     .isAfter(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Baku")));
+            List<az.fitnest.catalog.model.entity.Reservation> activeReservations = reservations.stream()
+                    .filter(r -> !over && (r.getStatus() == az.fitnest.catalog.model.enums.ReservationStatus.APPROVED
+                            || r.getStatus() == az.fitnest.catalog.model.enums.ReservationStatus.PENDING))
+                    .collect(Collectors.toList());
+
             if (!activeReservations.isEmpty()) {
                 for (az.fitnest.catalog.model.entity.Reservation r : activeReservations) {
                     r.setStatus(az.fitnest.catalog.model.enums.ReservationStatus.CANCELLED);
                     r.setCancelledAt(java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Baku")));
                     reservationRepository.save(r);
-                    if (!over && !Boolean.TRUE.equals(r.getAttended())) {
+                    if (!Boolean.TRUE.equals(r.getAttended())) {
                         orderServiceGrpcClient.restoreSession(r.getUserId());
                     }
                     catalogNotifications.lessonHourCancelled(r, session);

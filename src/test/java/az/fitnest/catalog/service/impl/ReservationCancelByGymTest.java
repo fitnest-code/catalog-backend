@@ -92,9 +92,10 @@ class ReservationCancelByGymTest {
     }
 
     @Test
-    void deletingAFinishedLessonGivesNothingBack() {
+    void deletingAFinishedLessonLeavesItsReservationsToTheScheduler() {
         lesson.setDate(LocalDate.now().minusDays(1));
         gyms.deleteLessonHourAdmin(3L);
+        assertEquals(ReservationStatus.APPROVED, reservation.getStatus());
         verify(order, never()).restoreSession(any());
     }
 }
