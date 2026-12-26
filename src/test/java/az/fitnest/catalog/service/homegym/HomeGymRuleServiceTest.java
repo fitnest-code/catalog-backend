@@ -432,6 +432,25 @@ class HomeGymRuleServiceTest {
     }
 
     @Test
+    void aPackageThatGetsTheHomeGymThroughALowerOnePaysThatOnesMonthlyPrice() {
+        when(timeSlotRuleRepository.findEffectiveRules(GYM_ID, TODAY)).thenReturn(List.of());
+        Map<Long, GymPackagePrice> rows = Map.of(
+                BRONZE, price(GYM_ID, BRONZE, 4.0, 50.0, true),
+                GOLD, price(GYM_ID, GOLD, 10.0, null, false));
+        when(packagePriceRepository.findByGymIdOrderByEffectiveFromDescPackageIdAsc(GYM_ID))
+                .thenReturn(List.copyOf(rows.values()));
+        rows.forEach((id, row) -> when(packagePriceRepository
+                .findFirstByGymIdAndPackageIdAndEffectiveFromLessThanEqualOrderByEffectiveFromDesc(
+                        eq(GYM_ID), eq(id), any(LocalDate.class))).thenReturn(Optional.of(row)));
+
+        var gold = service.resolveForCheckIn(gym(GYM_ID, true, GOLD), service.packageContext(GOLD), NOW);
+
+        assertEquals(50.0, gold.unlimitedPrice());
+        assertEquals("Bronze", gold.pricePackageName());
+        assertEquals(4.0, gold.singlePrice());
+    }
+
+    @Test
     void gymWithSubcategoriesKeepsTheSubscribersOwnPrice() {
         Gym gym = gymWithSeveralPackages(true);
         gym.setHasSubcategories(true);

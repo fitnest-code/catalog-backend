@@ -376,6 +376,24 @@ class GymMembershipPolicyV4ServiceTest {
     assertEquals(new BigDecimal("4.00"), silver.accessWindows().get(0).entryPrice());
     gym.setHasSubcategories(true);
     assertEquals(new BigDecimal("6.00"), service.quote(10L, 2L, before).entryPrice());
+
+    // Only Bronze has the home-gym switch on: Platinum gets the gym too, at Bronze's monthly price.
+    var bronzeOnly =
+        List.of(
+            memberPackages.get(0),
+            new PackageRule(
+                2L, Tier.SILVER, true, false, new BigDecimal("6.00"), null, List.of(), null),
+            memberPackages.get(2),
+            new PackageRule(
+                4L, Tier.PLATINUM, true, false, new BigDecimal("9.00"), null, List.of(), null));
+    row.setPayload(
+        new com.fasterxml.jackson.databind.ObjectMapper()
+            .findAndRegisterModules()
+            .writeValueAsString(new GymMembershipPolicyV4(0, false, bronzeOnly, List.of())));
+    var platinum = service.quote(10L, 4L, before);
+    assertTrue(platinum.primaryEnabled());
+    assertEquals(new BigDecimal("50.00"), platinum.primaryMonthlyPrice());
+    assertNull(GymMembershipPolicyV4Service.homeGymRule(bronzeOnly.subList(1, 4), Tier.PLATINUM));
   }
 
   @Test

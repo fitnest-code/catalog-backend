@@ -1930,7 +1930,7 @@ public class GymReadServiceImpl implements az.fitnest.catalog.service.GymReadSer
         GymDetailResponseV2 detail = buildGymDetailV2(userId, gym);
         az.fitnest.catalog.service.homegym.HomeGymRuleService.HomeGymInfo info =
                 homeGymRuleService.homeGymInfo(gym);
-        // Per-tier chips follow HomeGymInfo.tiers (upward-closed, minus admin primary-off).
+        // Per-tier chips follow HomeGymInfo.tiers (upward-closed).
         java.util.Set<az.fitnest.catalog.dto.v4.GymMembershipPolicyV4.Tier> homeTiers =
                 info.tiers() == null ? java.util.Set.of() : new java.util.HashSet<>(info.tiers());
         List<GymPackageHomeEligibilityResponse> packages = java.util.Arrays

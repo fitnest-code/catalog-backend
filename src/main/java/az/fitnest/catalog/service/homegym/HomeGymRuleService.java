@@ -24,6 +24,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -59,7 +60,7 @@ public class HomeGymRuleService {
     public record PackageContext(Long packageId, String name, int rank, List<Long> eligiblePackageIds) {
     }
 
-    private record PolicyTier(boolean included, boolean primaryEnabled) {
+    private record PolicyTier(boolean primaryEnabled) {
     }
 
     public record PriceSnapshot(String pricePackageName, Double singlePrice, Double unlimitedPrice) {
@@ -159,7 +160,7 @@ public class HomeGymRuleService {
 
     /**
      * R18 master switch plus the package-level switches on the latest price rows.
-     * A gym that is not sold in the subscriber's own package follows its highest lower one.
+     * A package also gets the gym when any lower one has the switch on.
      */
     public boolean isHomeEligible(Gym gym, Long packageId) {
         if (gym == null || Boolean.FALSE.equals(gym.getHomeEligible())) {
@@ -306,32 +307,13 @@ public class HomeGymRuleService {
             return HomeGymInfo.none(requestedRank);
         }
         GymMembershipPolicyV4.Tier minTier = tierOfRank(minRank);
-        // Badge / chips: upward-closed from minTier, but skip tiers admin explicitly
-        // turned off (V4 primaryEnabled=false or price home_eligible=false).
-        List<GymMembershipPolicyV4.Tier> tiers = new ArrayList<>();
-        for (GymMembershipPolicyV4.Tier tier : GymMembershipPolicyV4.Tier.values()) {
-            int rank = tierRank(tier);
-            if (rank < minRank) {
-                continue;
-            }
-            Long packageId = offeredByRank.get(rank);
-            if (isPrimaryDisabled(rank, packageId, latestPrices, policyByRank)) {
-                continue;
-            }
-            tiers.add(tier);
-        }
-        Boolean eligibleForRequestedTier = null;
-        if (requestedRank != null) {
-            // Same inheritance as the V4 quote: the package's own switch when the gym is sold in it,
-            // otherwise the switch of the highest lower package it is sold in.
-            int soldRank = requestedRank;
-            while (soldRank > 0 && !isSoldInTier(soldRank, offeredByRank, latestPrices, policyByRank)) {
-                soldRank--;
-            }
-            eligibleForRequestedTier = soldRank > 0
-                    && !isPrimaryDisabled(soldRank, offeredByRank.get(soldRank), latestPrices, policyByRank);
-        }
-        return new HomeGymInfo(minTier, List.copyOf(tiers), eligibleForRequestedTier);
+        // The lowest enabled package opens the home gym for every higher one, whatever their own switches say.
+        int lowestRank = minRank;
+        List<GymMembershipPolicyV4.Tier> tiers = Arrays.stream(GymMembershipPolicyV4.Tier.values())
+                .filter(tier -> tierRank(tier) >= lowestRank)
+                .toList();
+        Boolean eligibleForRequestedTier = requestedRank == null ? null : requestedRank >= lowestRank;
+        return new HomeGymInfo(minTier, tiers, eligibleForRequestedTier);
     }
 
     /**
@@ -350,20 +332,6 @@ public class HomeGymRuleService {
         GymPackagePrice price = latestPrices.get(packageId);
         return price != null && (Boolean.FALSE.equals(price.getIncluded())
                 || Boolean.FALSE.equals(price.getHomeEligible()));
-    }
-
-    /** False for the "not included" rows the admin panel stores for packages the gym is not sold in. */
-    private static boolean isSoldInTier(int rank, Map<Integer, Long> offeredByRank,
-                                        Map<Long, GymPackagePrice> latestPrices,
-                                        Map<Integer, PolicyTier> policyByRank) {
-        if (policyByRank != null && policyByRank.containsKey(rank)) {
-            return policyByRank.get(rank).included();
-        }
-        if (!offeredByRank.containsKey(rank)) {
-            return false;
-        }
-        GymPackagePrice price = latestPrices.get(offeredByRank.get(rank));
-        return price == null || !Boolean.FALSE.equals(price.getIncluded());
     }
 
     /** rank → membership switches for gyms that have a V4 membership policy. */
@@ -408,8 +376,7 @@ public class HomeGymRuleService {
                     continue;
                 }
                 boolean primaryEnabled = pkg.path("primaryEnabled").asBoolean(false);
-                byRank.put(tierRank(tier),
-                        new PolicyTier(primaryEnabled || pkg.path("included").asBoolean(true), primaryEnabled));
+                byRank.put(tierRank(tier), new PolicyTier(primaryEnabled));
             }
             return byRank;
         } catch (Exception ignored) {
@@ -474,18 +441,47 @@ public class HomeGymRuleService {
      * and gyms that keep each package's own price, are unchanged.
      */
     private PriceSnapshot entryPrice(Gym gym, PackageContext context, Long explicitPricePackageId, LocalDate date) {
-        PriceSnapshot own = priceFor(gym, resolveEntryPricePackageId(gym, context, explicitPricePackageId), date);
+        Long ownPackageId = resolveEntryPricePackageId(gym, context, explicitPricePackageId);
+        PriceSnapshot own = priceFor(gym, ownPackageId, date);
+        boolean noMonthlyPrice = own.unlimitedPrice() == null || own.unlimitedPrice() <= 0;
+        if (context != null && (explicitPricePackageId == null || noMonthlyPrice)) {
+            own = withHomeGymMonthlyPrice(own, gym, context, ownPackageId, date);
+        }
         if (explicitPricePackageId != null || context == null || CategoryEntryPriceResolver.keepsOwnPackagePrice(gym)) {
             return own;
         }
+        PriceSnapshot monthly = own;
         return candidateEntryPackageIds(gym).stream()
                 .filter(id -> context.eligiblePackageIds().contains(id) && hasUsableEntryPrice(gym, id))
                 .sorted(Comparator.comparingInt(id -> packageContext(id).rank()))
                 .map(id -> priceFor(gym, id, date).singlePrice())
                 .filter(single -> single > 0)
                 .findFirst()
-                .map(single -> new PriceSnapshot(own.pricePackageName(), single, own.unlimitedPrice()))
+                .map(single -> new PriceSnapshot(monthly.pricePackageName(), single, monthly.unlimitedPrice()))
                 .orElse(own);
+    }
+
+    /**
+     * A package with its own home-gym switch off gets the home gym through a lower one, and may have no monthly
+     * price of its own; the gym is then paid that lower package's monthly price.
+     */
+    private PriceSnapshot withHomeGymMonthlyPrice(PriceSnapshot own, Gym gym, PackageContext context,
+                                                  Long ownPackageId, LocalDate date) {
+        if (!isHomeSwitchedOff(gym, ownPackageId)) {
+            return own;
+        }
+        return candidateEntryPackageIds(gym).stream()
+                .filter(id -> context.eligiblePackageIds().contains(id) && hasUsableEntryPrice(gym, id)
+                        && !isHomeSwitchedOff(gym, id))
+                .max(Comparator.comparingInt(id -> packageContext(id).rank()))
+                .map(id -> priceFor(gym, id, date))
+                .map(home -> new PriceSnapshot(home.pricePackageName(), own.singlePrice(), home.unlimitedPrice()))
+                .orElse(own);
+    }
+
+    private boolean isHomeSwitchedOff(Gym gym, Long packageId) {
+        GymPackagePrice row = latestPrice(gym.getId(), packageId);
+        return row != null && Boolean.FALSE.equals(row.getHomeEligible());
     }
 
     /**

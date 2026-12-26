@@ -169,8 +169,8 @@ class HomeGymReadOnlyScenarioTest {
     }
 
     @Test
-    void higherTierPrimaryOffDoesNotBlockLowerEnabledPrimary() {
-        // Qala shape: Bronze/Silver off, Gold on, Platinum off → Gold selectable, Platinum chip off.
+    void theLowestEnabledPackageOpensTheHomeGymForEveryHigherOne() {
+        // Qala shape: Bronze/Silver off, Gold on, Platinum off → both Gold and Platinum may choose it.
         when(packagePriceRepository.findLatestByGymIdIn(any(), any(LocalDate.class)))
                 .thenReturn(List.of(
                         price(GYM_ID, BRONZE, false, true),
@@ -182,18 +182,21 @@ class HomeGymReadOnlyScenarioTest {
                 service.homeGymInfo(gym(GYM_ID, true, BRONZE, SILVER, GOLD, PLATINUM));
 
         assertEquals(Tier.GOLD, info.minTier());
-        assertEquals(List.of(Tier.GOLD), info.tiers());
+        assertEquals(List.of(Tier.GOLD, Tier.PLATINUM), info.tiers());
         assertTrue(info.eligible());
-        assertEquals(Boolean.FALSE,
+        assertEquals(Boolean.TRUE,
                 service.homeGymInfo(gym(GYM_ID, true, BRONZE, SILVER, GOLD, PLATINUM), 4)
                         .eligibleForRequestedTier());
         assertEquals(Boolean.TRUE,
                 service.homeGymInfo(gym(GYM_ID, true, BRONZE, SILVER, GOLD, PLATINUM), 3)
                         .eligibleForRequestedTier());
+        assertEquals(Boolean.FALSE,
+                service.homeGymInfo(gym(GYM_ID, true, BRONZE, SILVER, GOLD, PLATINUM), 2)
+                        .eligibleForRequestedTier());
     }
 
     @Test
-    void aHigherPackageFollowsTheHighestLowerPackageTheGymIsSoldIn() {
+    void aHigherPackageGetsTheHomeGymOfAnyLowerPackage() {
         Gym gym = gym(GYM_ID, true, BRONZE, SILVER);
 
         // Silver gym: Gold and Platinum rows are "not included", as the admin panel stores them.
@@ -203,15 +206,16 @@ class HomeGymReadOnlyScenarioTest {
         assertTrue(service.isHomeEligible(gym, GOLD));
         assertTrue(service.isHomeEligible(gym, PLATINUM));
 
-        // Sold in Gold with the switch off: the admin's own choice stays.
+        // Sold in Gold with the switch off: Silver still opens it.
         policy(false, false, true, true, true, false, false, false);
         assertTrue(service.isHomeEligible(gym, SILVER));
-        assertFalse(service.isHomeEligible(gym, GOLD));
+        assertTrue(service.isHomeEligible(gym, GOLD));
 
-        // Silver switched off, Bronze on: Gold follows Silver, not Bronze.
+        // Only Bronze has the switch on.
         policy(true, true, true, false, false, false, false, false);
         assertTrue(service.isHomeEligible(gym, BRONZE));
-        assertFalse(service.isHomeEligible(gym, GOLD));
+        assertTrue(service.isHomeEligible(gym, GOLD));
+        assertTrue(service.isHomeEligible(gym, PLATINUM));
     }
 
     /** included, primaryEnabled for Bronze, Silver, Gold and Platinum. */
@@ -253,8 +257,7 @@ class HomeGymReadOnlyScenarioTest {
                 service.homeGymInfo(gym(GYM_ID, true, BRONZE, SILVER, GOLD, PLATINUM));
 
         assertEquals(Tier.BRONZE, info.minTier());
-        assertEquals(List.of(Tier.BRONZE, Tier.SILVER), info.tiers());
-        // Not sold in Platinum: the subscriber gets the gym through Silver.
+        assertEquals(List.of(Tier.BRONZE, Tier.SILVER, Tier.GOLD, Tier.PLATINUM), info.tiers());
         assertEquals(Boolean.TRUE,
                 service.homeGymInfo(gym(GYM_ID, true, BRONZE, SILVER, GOLD, PLATINUM), 4)
                         .eligibleForRequestedTier());

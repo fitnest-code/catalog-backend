@@ -173,25 +173,8 @@ public class GymMembershipPolicyV4Service {
     var disabled = new HashSet<Long>();
     if (old != null)
       for (var member : old.packages()) {
-        var prior =
-            member.included()
-                ? member
-                : old.packages().stream()
-                    .filter(x -> x.included() && x.tier().ordinal() <= member.tier().ordinal())
-                    .min(Comparator.comparing(PackageRule::tier))
-                    .orElse(null);
-        var next =
-            normalized.stream()
-                .filter(x -> x.packageId().equals(member.packageId()))
-                .findFirst()
-                .orElse(null);
-        if (next != null && !next.included())
-          next =
-              normalized.stream()
-                  .filter(x -> x.included() && x.tier().ordinal() <= member.tier().ordinal())
-                  .min(Comparator.comparing(PackageRule::tier))
-                  .orElse(null);
-        if (prior != null && prior.primaryEnabled() && (next == null || !next.primaryEnabled()))
+        if (homeGymRule(old.packages(), member.tier()) != null
+            && homeGymRule(normalized, member.tier()) == null)
           disabled.add(member.packageId());
       }
     for (Long packageId : disabled) {
@@ -410,6 +393,7 @@ public class GymMembershipPolicyV4Service {
     boolean working = isWorking(gym, at.getDayOfWeek(), at.toLocalTime());
     if (!working) reason = "GYM_CLOSED";
     if (base == null) reason = "PACKAGE_NOT_INCLUDED";
+    boolean timePriced = false;
     if (p.timeRulesEnabled()) {
       var range =
           p.timeRules().stream()
@@ -432,31 +416,39 @@ public class GymMembershipPolicyV4Service {
                 .findFirst()
                 .orElseThrow();
         entryPrice = base.entryPrice();
+        timePriced = true;
       }
     }
-    // Primary eligibility follows the member's included tier, or the inherited lower tier.
-    var primary =
-        member.included()
-            ? member
-            : p.packages().stream()
-                .filter(r -> r.included() && r.tier().ordinal() <= member.tier().ordinal())
-                .min(Comparator.comparing(PackageRule::tier))
-                .orElse(null);
+    var home = homeGymRule(p.packages(), member.tier());
+    var primary = home != null ? home : base;
+    // The price package's own monthly price, unless it has none to offer as a home gym.
+    var monthly =
+        base == null || home == null || base.primaryEnabled() || (timePriced && base.primaryMonthlyPrice() != null)
+            ? base
+            : home;
     return new Quote(
         gymId,
         gym.getName(),
         p.version(),
         reason == null,
-        gym.getStatus() == GymStatus.ACTIVE && primary != null && primary.primaryEnabled(),
+        gym.getStatus() == GymStatus.ACTIVE && home != null,
         primary == null ? null : primary.primaryDisabledAt(),
         entryPrice,
-        base == null ? null : base.primaryMonthlyPrice(),
+        monthly == null ? null : monthly.primaryMonthlyPrice(),
         base == null ? null : base.tier(),
         reason,
         disables.findByGymIdAndPackageIdOrderByDisabledAtAsc(gymId, packageId).stream()
             .map(GymPrimaryDisableV4::getDisabledAt)
             .toList(),
         accessWindows(p, member, gym));
+  }
+
+  /** The package that makes the gym a home gym for this tier: its own, or the highest lower one with the switch on. */
+  static PackageRule homeGymRule(List<PackageRule> packages, Tier tier) {
+    return packages.stream()
+        .filter(r -> r.included() && r.primaryEnabled() && r.tier().ordinal() <= tier.ordinal())
+        .max(Comparator.comparing(PackageRule::tier))
+        .orElse(null);
   }
 
   /** Same rule as the QR scan (HomeGymRuleService.entryPrice): a single entry costs the gym's lowest package. */
